@@ -8,6 +8,10 @@ on:
     branches:
       - main
 
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
   packages: write
@@ -74,3 +78,122 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to AWS EC2
+    needs: build-and-publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: read
+
+    steps:
+      - name: Deploy backend container via SSH
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_ACTOR: ${{ github.actor }}
+          GITHUB_REPOSITORY_NAME: ${{ github.repository }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "$EC2_HOST" ] || [ -z "$EC2_USER" ] || [ -z "$EC2_SSH_KEY" ]; then
+            echo "ERROR: Missing EC2_HOST, EC2_USER, or EC2_SSH_KEY secret." >&2
+            exit 1
+          fi
+
+          IMAGE_REPO=$(printf '%s' "$GITHUB_REPOSITORY_NAME" | tr '[:upper:]' '[:lower:]')
+          IMAGE_REF="ghcr.io/${IMAGE_REPO}:${IMAGE_TAG}"
+
+          KEY_FILE=$(mktemp)
+          chmod 600 "$KEY_FILE"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          printf '%s\n' "$EC2_SSH_KEY" | tr -d '\r' > "$KEY_FILE"
+
+          REMOTE_CMD=$(cat <<'REMOTE_EOF'
+          set -euo pipefail
+
+          APP_DIR="$HOME/amigo-backend"
+          ENV_FILE="$APP_DIR/.env"
+          BACKUP_NAME="${CONTAINER_NAME}-previous"
+
+          if [ ! -f "$ENV_FILE" ]; then
+            echo "ERROR: Production environment file not found at $ENV_FILE" >&2
+            exit 1
+          fi
+
+          APP_PORT=$(grep -E '^[[:space:]]*PORT=' "$ENV_FILE" | tail -n 1 | cut -d '=' -f 2- | tr -d "\"' \r" || true)
+          APP_PORT="${APP_PORT:-3001}"
+
+          docker login ghcr.io -u "$GHCR_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+
+          echo "Pulling image $IMAGE_REF..."
+          docker pull "$IMAGE_REF" </dev/null
+          docker logout ghcr.io >/dev/null 2>&1 || true
+
+          if docker ps -a --format '{{.Names}}' | grep -Fxq "$CONTAINER_NAME"; then
+            echo "Preserving existing container $CONTAINER_NAME as $BACKUP_NAME..."
+            docker rm -f "$BACKUP_NAME" >/dev/null 2>&1 || true
+            docker stop "$CONTAINER_NAME" >/dev/null 2>&1 || true
+            docker rename "$CONTAINER_NAME" "$BACKUP_NAME"
+          fi
+
+          rollback() {
+            echo "Deployment failed! Recent logs from $CONTAINER_NAME:" >&2
+            docker logs --tail 50 "$CONTAINER_NAME" >&2 || true
+            docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+            if docker ps -a --format '{{.Names}}' | grep -Fxq "$BACKUP_NAME"; then
+              echo "Rolling back to previous container $BACKUP_NAME..." >&2
+              docker rename "$BACKUP_NAME" "$CONTAINER_NAME"
+              docker start "$CONTAINER_NAME" >/dev/null
+            fi
+          }
+
+          echo "Starting $CONTAINER_NAME bound to 127.0.0.1:${APP_PORT}..."
+          if ! docker run -d \
+            --name "$CONTAINER_NAME" \
+            --restart unless-stopped \
+            --env-file "$ENV_FILE" \
+            -p "127.0.0.1:${APP_PORT}:${APP_PORT}" \
+            "$IMAGE_REF" </dev/null; then
+            rollback
+            exit 1
+          fi
+
+          echo "Verifying $CONTAINER_NAME is listening on 127.0.0.1:${APP_PORT}..."
+          READY=0
+          for i in $(seq 1 20); do
+            STATE=$(docker inspect -f '{{.State.Running}}:{{.State.Restarting}}' "$CONTAINER_NAME" 2>/dev/null || echo "false:false")
+            if [ "$STATE" != "true:false" ]; then
+              echo "Container stopped or entered restart loop during startup ($STATE)." >&2
+              break
+            fi
+            if docker exec "$CONTAINER_NAME" node -e "const net=require('net');const s=net.connect(${APP_PORT},'127.0.0.1',()=>process.exit(0));s.on('error',()=>process.exit(1));" </dev/null 2>/dev/null; then
+              READY=1
+              break
+            fi
+            sleep 2
+          done
+
+          if [ "$READY" -ne 1 ]; then
+            rollback
+            exit 1
+          fi
+
+          echo "Deployment succeeded. Removing backup container $BACKUP_NAME..."
+          docker rm -f "$BACKUP_NAME" >/dev/null 2>&1 || true
+          REMOTE_EOF
+          )
+
+          printf '%s\n' "$GHCR_TOKEN" | ssh \
+            -i "$KEY_FILE" \
+            -o StrictHostKeyChecking=accept-new \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o ConnectTimeout=15 \
+            "${EC2_USER}@${EC2_HOST}" \
+            "IMAGE_REF=$(printf '%q' "$IMAGE_REF") GHCR_ACTOR=$(printf '%q' "$GHCR_ACTOR") CONTAINER_NAME='amigo-backend' bash -c $(printf '%q' "$REMOTE_CMD")"
