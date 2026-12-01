@@ -1,0 +1,9 @@
+export enum StudyMode {
+  REGULAR = 'REGULAR',
+  ONLINE = 'ONLINE',
+  DISTANCE = 'DISTANCE',
+  NIOS = 'NIOS',
+  BOSSE = 'BOSSE',
+  IRREGULAR = 'IRREGULAR',
+  LATERAL_ENTRY = 'LATERAL_ENTRY',
+}

@@ -1,0 +1,1359 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  MANAGER
+  STAFF
+  AGENT
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum Sector {
+  EDUCATION
+  JOBS
+}
+
+model User {
+  id                    String                    @id @default(cuid())
+  name                  String
+  email                 String                    @unique
+  passwordHash          String
+  phone                 String?
+  role                  Role                      @default(STAFF)
+  status                UserStatus                @default(ACTIVE)
+  allowedSectors        Sector[]                  @default([EDUCATION])
+  canAccessAmigoFees    Boolean                   @default(false)
+  canAccessCollegeFees  Boolean                   @default(false)
+  canAccessGroupChat    Boolean                   @default(false)
+  allowedBranches       String[]                  @default([])
+  menuPermissions       Json?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+
+  leads                 Lead[]                    @relation("AssignedLeads")
+  createdLeads          Lead[]                    @relation("CreatedLeads")
+  assignedStudents      Student[]                 @relation("AssignedStudents")
+  uploadedDocuments     StudentDocument[]         @relation("UploadedDocuments")
+  recordedPayments      StudentPayment[]          @relation("RecordedPayments")
+  statusChanges         StudentStatusHistory[]    @relation("StatusChanges")
+  activities            StudentActivity[]         @relation("Activities")
+  leadStatusChanges     LeadStatusHistory[]       @relation("LeadStatusChanges")
+  assignedLeadAdmins    LeadAdminAssignment[]     @relation("LeadAdminAssigned")
+  assignedStudentAdmins StudentAdminAssignment[]  @relation("StudentAdminAssigned")
+
+  // Job Sector Relations
+  assignedCandidates    JobCandidate[]            @relation("AssignedCandidates")
+  candidateStatusChanges CandidateStatusHistory[] @relation("CandidateStatusChanges")
+  candidateActivities   CandidateActivity[]       @relation("CandidateActivities")
+  candidateUploadedDocs CandidateDocument[]       @relation("CandidateUploadedDocuments")
+  assignedCandidateAdmins CandidateAdminAssignment[] @relation("CandidateAdminAssigned")
+  createdCompanies      Company[]                 @relation("CompanyCreatedBy")
+  createdVacancies      JobVacancy[]              @relation("JobVacancyCreatedBy")
+  conductedInterviews   InterviewHistory[]        @relation("InterviewConductedBy")
+  createdEmployees      CompanyEmployee[]         @relation("EmployeeCreatedBy")
+  createdPlacements     PlacementHistory[]        @relation("PlacementCreatedBy")
+  companyActivities     CompanyActivity[]         @relation("CompanyActivities")
+
+  verifiedDocuments     StudentDocument[]         @relation("VerifiedDocuments")
+  createdUploadLinks    DocumentUploadLink[]      @relation("CreatedUploadLinks")
+  studentDiscounts      Student[]                 @relation("StudentDiscountAppliedBy")
+  assignedNotifications NotificationItem[]        @relation("AssignedNotifications")
+  createdNotifications  NotificationItem[]        @relation("CreatedNotifications")
+  groupChatMessages     GroupChatMessage[]        @relation("GroupChatMessages")
+  hrEmployee            HrEmployee?               @relation("HrEmployeeUser")
+
+  @@map("users")
+}
+
+enum LeadStatus {
+  NEW
+  HOT
+  WARM
+  COLD
+  CONTACTED
+  FOLLOW_UP
+  CONVERTED
+  LOST
+}
+
+enum StudyMode {
+  REGULAR
+  ONLINE
+  DISTANCE
+  NIOS
+  BOSSE
+  IRREGULAR
+  LATERAL_ENTRY
+}
+
+enum LeadSource {
+  FACEBOOK
+  INSTAGRAM
+  WEBSITE
+  REFERRAL
+  OTHER
+}
+
+model Lead {
+  id                       String      @id @default(cuid())
+  serialNumber             Int         @unique @default(autoincrement())
+  studentName              String      // Candidate / Student / Contact Name
+  phoneNumber              String
+  email                    String?     // Email address
+  sector                   Sector      @default(EDUCATION)
+  leadStatus               LeadStatus  @default(WARM)
+  studentPlace             String?     // City / Place
+  address                  String?
+
+  // Education Sector Fields
+  courseDemanded           String?
+  educationalQualification String?
+  studyMode                StudyMode?
+  areaPreferred            String?
+  branch                   String?
+  academicYear             String?
+
+  // Job Sector Fields
+  currentLocation          String?
+  jobPreference            String?
+  preferredIndustry        String?
+  workExperience           String?
+  currentEmploymentStatus  String?
+  expectedSalary           String?
+  expectedJobLocation      String?
+  skills                   String?
+  resumeUrl                String?
+
+  feedback                 String?
+  createdById              String?
+  createdBy                User?       @relation("CreatedLeads", fields: [createdById], references: [id], onDelete: SetNull)
+  createdByRole            Role?
+  calledById               String?
+  calledBy                 User?       @relation("AssignedLeads", fields: [calledById], references: [id], onDelete: SetNull)
+  referredByAgentId        String?
+  referredByAgentName      String?
+  referredByAgent          AgentPartner? @relation("ReferredLeads", fields: [referredByAgentId], references: [id], onDelete: SetNull)
+  remarks                  String?
+  source                   LeadSource  @default(OTHER)
+  lastUpdate               DateTime    @default(now())
+  previousFollowUp         DateTime?
+  nextFollowUp             DateTime?
+  createdAt                DateTime    @default(now())
+  updatedAt                DateTime    @updatedAt
+
+  // Conversion Relations
+  student                  Student?
+  candidate                JobCandidate?
+  companyId                String?
+  company                  Company?    @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  statusHistory            LeadStatusHistory[]
+  assignedAdmins           LeadAdminAssignment[]
+  notifications            NotificationItem[]
+
+  @@index([sector])
+  @@index([leadStatus])
+  @@index([createdById])
+  @@index([createdById, createdAt])
+  @@index([calledById])
+  @@index([referredByAgentId])
+  @@index([branch])
+  @@index([source])
+  @@index([studyMode])
+  @@index([courseDemanded])
+  @@index([jobPreference])
+  @@index([nextFollowUp])
+  @@index([createdAt])
+  @@map("leads")
+}
+
+enum AdmissionStatus {
+  LEAD_CONVERTED
+  DOCUMENTS_PENDING
+  DOCUMENTS_SUBMITTED
+  DOCUMENTS_VERIFIED
+  COLLEGE_APPLICATION_SUBMITTED
+  APPLICATION_UNDER_REVIEW
+  ADMISSION_CONFIRMED
+  FEE_PAYMENT_PENDING
+  FEE_PAYMENT_COMPLETED
+  ADMISSION_COMPLETED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PARTIALLY_PAID
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  UPI
+  BANK_TRANSFER
+  CASH
+  PAYMENT_GATEWAY
+  OTHER
+}
+
+enum PaymentParty {
+  STUDENT
+  AGENT
+  COLLEGE
+  AMIGO
+}
+
+enum DocumentSector {
+  EDUCATION
+  JOBS
+  BOTH
+}
+
+enum DocumentRequirementType {
+  REQUIRED
+  OPTIONAL
+}
+
+enum DocumentVerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum DocumentType {
+  SSLC_CERTIFICATE
+  PLUS_TWO_CERTIFICATE
+  DEGREE_CERTIFICATE
+  TRANSFER_CERTIFICATE
+  ID_PROOF
+  PASSPORT_PHOTO
+  ADMISSION_RECEIPT
+  OTHER
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+model Student {
+  id                       String                 @id @default(cuid())
+  studentId                String                 @unique
+  leadId                   String?                @unique
+  lead                     Lead?                  @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  name                     String
+  email                    String?
+  phone                    String
+  alternatePhone           String?
+  dob                      DateTime?
+  gender                   Gender?
+  address                  String?
+  studentPlace             String?
+  educationalQualification String?
+  courseSelected           String?
+  collegePreferred         String?
+  studyMode                StudyMode?
+  admissionDate            DateTime               @default(now())
+  admissionStatus          AdmissionStatus        @default(LEAD_CONVERTED)
+  assignedAgentId          String?
+  assignedAgent            User?                  @relation("AssignedStudents", fields: [assignedAgentId], references: [id], onDelete: SetNull)
+  referredByAgentId        String?
+  referredByAgentName      String?
+  referredByAgent          AgentPartner?          @relation("ReferredStudents", fields: [referredByAgentId], references: [id], onDelete: SetNull)
+
+  // Parent / Guardian Details
+  fatherName               String?
+  motherName               String?
+  parentPhone              String?
+
+  // Financials
+  originalFee              Float                  @default(0)
+  discountAmount           Float                  @default(0)
+  discountReason           String?
+  discountAppliedById      String?
+  discountAppliedBy        User?                  @relation("StudentDiscountAppliedBy", fields: [discountAppliedById], references: [id], onDelete: SetNull)
+  discountAppliedAt        DateTime?
+  totalFee                 Float                  @default(0)
+  feePaid                  Float                  @default(0)
+  feeBalance               Float                  @default(0)
+  feeStatus                PaymentStatus          @default(PENDING)
+
+  remarks                  String?
+  branch                   String?
+  academicYear             String?
+  convertedAt              DateTime               @default(now())
+  createdAt                DateTime               @default(now())
+  updatedAt                DateTime               @updatedAt
+
+  documents                StudentDocument[]
+  payments                 StudentPayment[]
+  statusHistory            StudentStatusHistory[]
+  activities               StudentActivity[]
+  assignedAdmins           StudentAdminAssignment[]
+  amigoFee                 AmigoFee?
+  collegeFee               StudentCollegeFee?
+  courierRecords           CourierRecord[]
+  documentUploadLinks      DocumentUploadLink[]
+  notifications            NotificationItem[]
+
+  @@index([studentId])
+  @@index([leadId])
+  @@index([admissionStatus])
+  @@index([feeStatus])
+  @@index([assignedAgentId])
+  @@index([referredByAgentId])
+  @@index([branch])
+  @@index([collegePreferred])
+  @@index([courseSelected])
+  @@index([createdAt])
+  @@map("students")
+}
+
+model StudentDocument {
+  id                 String                     @id @default(cuid())
+  studentId          String
+  student            Student                    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  documentConfigId   String?
+  documentConfig     DocumentConfig?            @relation(fields: [documentConfigId], references: [id], onDelete: SetNull)
+  documentType       DocumentType               @default(OTHER)
+  title              String
+  fileKey            String
+  fileName           String
+  fileSize           Int
+  mimeType           String
+  verificationStatus DocumentVerificationStatus @default(PENDING)
+  verificationNotes  String?
+  verifiedById       String?
+  verifiedBy         User?                      @relation("VerifiedDocuments", fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedAt         DateTime?
+  uploadedById       String?
+  uploadedBy         User?                      @relation("UploadedDocuments", fields: [uploadedById], references: [id], onDelete: SetNull)
+  isStudentUpload    Boolean                    @default(false)
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
+
+  @@index([studentId])
+  @@index([documentConfigId])
+  @@index([documentType])
+  @@index([verificationStatus])
+  @@map("student_documents")
+}
+
+model DocumentConfig {
+  id               String                  @id @default(cuid())
+  name             String
+  code             String?
+  description      String?
+  sector           DocumentSector          @default(EDUCATION)
+  requirementType  DocumentRequirementType @default(REQUIRED)
+  applicableCourse String?
+  category         String?
+  isActive         Boolean                 @default(true)
+  sortOrder        Int                     @default(0)
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  studentDocuments StudentDocument[]
+
+  @@index([sector])
+  @@index([isActive])
+  @@map("document_configs")
+}
+
+model DocumentUploadLink {
+  id             String    @id @default(cuid())
+  token          String    @unique
+  studentId      String
+  student        Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  createdById    String?
+  createdBy      User?     @relation("CreatedUploadLinks", fields: [createdById], references: [id], onDelete: SetNull)
+  expiresAt      DateTime
+  isRevoked      Boolean   @default(false)
+  showLogo       Boolean   @default(true)
+  accessCount    Int       @default(0)
+  lastAccessedAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([token])
+  @@index([studentId])
+  @@map("document_upload_links")
+}
+
+model StudentPayment {
+  id               String        @id @default(cuid())
+  studentId        String
+  student          Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  amount           Float
+  paymentMethod    PaymentMethod
+  paymentFrom      PaymentParty  @default(STUDENT)
+  paymentTo        PaymentParty  @default(AMIGO)
+  paymentReference String?
+  paymentDate      DateTime      @default(now())
+  paymentStatus    PaymentStatus @default(PAID)
+  receiptUrl       String?
+  remarks          String?
+  recordedById     String?
+  recordedBy       User?         @relation("RecordedPayments", fields: [recordedById], references: [id], onDelete: SetNull)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([studentId])
+  @@index([paymentStatus])
+  @@index([paymentDate])
+  @@index([paymentFrom])
+  @@index([paymentTo])
+  @@index([paymentFrom, paymentTo])
+  @@map("student_payments")
+}
+
+model StudentStatusHistory {
+  id          String          @id @default(cuid())
+  studentId   String
+  student     Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  fromStatus  AdmissionStatus
+  toStatus    AdmissionStatus
+  remarks     String?
+  changedById String?
+  changedBy   User?           @relation("StatusChanges", fields: [changedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime        @default(now())
+
+  @@index([studentId])
+  @@index([createdAt])
+  @@map("student_status_history")
+}
+
+model StudentActivity {
+  id            String   @id @default(cuid())
+  studentId     String
+  student       Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  action        String
+  description   String
+  performedById String?
+  performedBy   User?    @relation("Activities", fields: [performedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+
+  @@index([studentId])
+  @@index([createdAt])
+  @@map("student_activities")
+}
+
+model IdempotencyRecord {
+  id             String    @id @default(cuid())
+  key            String
+  userId         String    @default("ANONYMOUS")
+  targetPath     String
+  targetMethod   String
+  requestHash    String
+  responseStatus Int?
+  responseBody   Json?
+  status         String    @default("PENDING") // PENDING, COMPLETED, FAILED
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  expiresAt      DateTime
+
+  @@unique([key, userId, targetMethod, targetPath])
+  @@index([expiresAt])
+  @@map("idempotency_records")
+}
+
+model LeadStatusHistory {
+  id          String      @id @default(cuid())
+  leadId      String
+  lead        Lead        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  fromStatus  LeadStatus
+  toStatus    LeadStatus
+  remarks     String?
+  changedById String?
+  changedBy   User?       @relation("LeadStatusChanges", fields: [changedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime    @default(now())
+
+  @@index([leadId])
+  @@index([createdAt])
+  @@map("lead_status_history")
+}
+
+model LeadAdminAssignment {
+  id         String   @id @default(cuid())
+  leadId     String
+  lead       Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  adminId    String
+  admin      User     @relation("LeadAdminAssigned", fields: [adminId], references: [id], onDelete: Cascade)
+  assignedAt DateTime @default(now())
+
+  @@unique([leadId, adminId])
+  @@index([leadId])
+  @@index([adminId])
+  @@map("lead_admin_assignments")
+}
+
+model StudentAdminAssignment {
+  id         String   @id @default(cuid())
+  studentId  String
+  student    Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  adminId    String
+  admin      User     @relation("StudentAdminAssigned", fields: [adminId], references: [id], onDelete: Cascade)
+  assignedAt DateTime @default(now())
+
+  @@unique([studentId, adminId])
+  @@index([studentId])
+  @@index([adminId])
+  @@map("student_admin_assignments")
+}
+
+// ============================================================================
+// JOB RECRUITMENT & CANDIDATE MODELS
+// ============================================================================
+
+enum CandidateStatus {
+  REGISTERED
+  PROFILE_REVIEWED
+  SHORTLISTED
+  INTERVIEW_SCHEDULED
+  INTERVIEW_COMPLETED
+  SELECTED
+  OFFER_RELEASED
+  JOINED
+  REJECTED
+}
+
+model JobCandidate {
+  id                       String                 @id @default(cuid())
+  leadId                   String?                @unique
+  lead                     Lead?                  @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  name                     String
+  email                    String?
+  phone                    String
+  alternatePhone           String?
+  dob                      DateTime?
+  gender                   Gender?
+  currentLocation          String?
+  address                  String?
+  educationalQualification String?
+  jobPreference            String?
+  preferredIndustry        String?
+  workExperience           String?
+  currentEmploymentStatus  String?
+  expectedSalary           String?
+  currentSalary            String?
+  expectedJobLocation      String?
+  skills                   String?
+  resumeUrl                String?
+  status                   CandidateStatus        @default(REGISTERED)
+  assignedAgentId          String?
+  assignedAgent            User?                  @relation("AssignedCandidates", fields: [assignedAgentId], references: [id], onDelete: SetNull)
+  branch                   String?
+  remarks                  String?
+  convertedAt              DateTime               @default(now())
+  createdAt                DateTime               @default(now())
+  updatedAt                DateTime               @updatedAt
+
+  assignedAdmins           CandidateAdminAssignment[]
+  applications             JobApplication[]
+  interviewHistories       InterviewHistory[]
+  statusHistories          CandidateStatusHistory[]
+  activities               CandidateActivity[]
+  documents                CandidateDocument[]
+  companyEmployees         CompanyEmployee[]
+  placements               PlacementHistory[]
+
+  @@index([status])
+  @@index([assignedAgentId])
+  @@index([branch])
+  @@index([jobPreference])
+  @@index([createdAt])
+  @@map("job_candidates")
+}
+
+model CandidateAdminAssignment {
+  id          String       @id @default(cuid())
+  candidateId String
+  candidate   JobCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  adminId     String
+  admin       User         @relation("CandidateAdminAssigned", fields: [adminId], references: [id], onDelete: Cascade)
+  assignedAt  DateTime     @default(now())
+
+  @@unique([candidateId, adminId])
+  @@index([candidateId])
+  @@index([adminId])
+  @@map("candidate_admin_assignments")
+}
+
+model CandidateStatusHistory {
+  id          String          @id @default(cuid())
+  candidateId String
+  candidate   JobCandidate    @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  fromStatus  CandidateStatus
+  toStatus    CandidateStatus
+  remarks     String?
+  changedById String?
+  changedBy   User?           @relation("CandidateStatusChanges", fields: [changedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime        @default(now())
+
+  @@index([candidateId])
+  @@index([createdAt])
+  @@map("candidate_status_history")
+}
+
+model CandidateActivity {
+  id            String       @id @default(cuid())
+  candidateId   String
+  candidate     JobCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  action        String
+  description   String
+  performedById String?
+  performedBy   User?        @relation("CandidateActivities", fields: [performedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime     @default(now())
+
+  @@index([candidateId])
+  @@index([createdAt])
+  @@map("candidate_activities")
+}
+
+model CandidateDocument {
+  id           String       @id @default(cuid())
+  candidateId  String
+  candidate    JobCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  documentType String       @default("RESUME") // RESUME, ID_PROOF, DEGREE, EXPERIENCE, OFFER_LETTER, OTHER
+  title        String
+  fileKey      String
+  fileName     String
+  fileSize     Int
+  mimeType     String
+  uploadedById String?
+  uploadedBy   User?        @relation("CandidateUploadedDocuments", fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([candidateId])
+  @@map("candidate_documents")
+}
+
+// ============================================================================
+// COMPANY & EMPLOYEE MANAGEMENT MODELS
+// ============================================================================
+
+enum CompanyStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model Company {
+  id            String             @id @default(cuid())
+  name          String
+  industry      String?
+  companyType   String?            // Corporate, Startup, MNC, SME, etc.
+  officialEmail String?
+  contactNumber String?
+  contactPerson String?
+  address       String?
+  city          String?
+  state         String?
+  country       String?            @default("India")
+  description   String?
+  status        CompanyStatus      @default(ACTIVE)
+  branch        String?
+  website       String?
+  createdById   String?
+  createdBy     User?              @relation("CompanyCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  vacancies     JobVacancy[]
+  employees     CompanyEmployee[]
+  placements    PlacementHistory[]
+  activities    CompanyActivity[]
+  leads         Lead[]
+
+  @@index([status])
+  @@index([branch])
+  @@index([name])
+  @@index([industry])
+  @@map("companies")
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERNSHIP
+}
+
+enum JobVacancyStatus {
+  OPEN
+  CLOSED
+  ON_HOLD
+}
+
+model JobVacancy {
+  id                    String             @id @default(cuid())
+  companyId             String
+  company               Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  title                 String
+  jobCategory           String?
+  description           String?
+  requiredQualification String?
+  requiredExperience    String?
+  requiredSkills        String?
+  salaryRange           String?
+  location              String?
+  employmentType        EmploymentType     @default(FULL_TIME)
+  vacanciesCount        Int                @default(1)
+  applicationDeadline   DateTime?
+  status                JobVacancyStatus   @default(OPEN)
+  createdById           String?
+  createdBy             User?              @relation("JobVacancyCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+
+  applications          JobApplication[]
+  placements            PlacementHistory[]
+  employees             CompanyEmployee[]
+
+  @@index([companyId])
+  @@index([status])
+  @@index([title])
+  @@map("job_vacancies")
+}
+
+enum ApplicationStatus {
+  APPLIED
+  REVIEWED
+  SHORTLISTED
+  INTERVIEW_SCHEDULED
+  INTERVIEWED
+  SELECTED
+  OFFERED
+  JOINED
+  REJECTED
+}
+
+model JobApplication {
+  id           String            @id @default(cuid())
+  candidateId  String
+  candidate    JobCandidate      @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  vacancyId    String
+  vacancy      JobVacancy        @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
+  status       ApplicationStatus @default(APPLIED)
+  notes        String?
+  appliedAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  interviews   InterviewHistory[]
+
+  @@unique([candidateId, vacancyId])
+  @@index([candidateId])
+  @@index([vacancyId])
+  @@index([status])
+  @@map("job_applications")
+}
+
+model InterviewHistory {
+  id             String          @id @default(cuid())
+  candidateId    String
+  candidate      JobCandidate    @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  applicationId  String?
+  application    JobApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  interviewRound String          @default("Round 1") // HR Round, Technical, Managerial, Final
+  scheduledAt    DateTime
+  interviewer    String?
+  interviewType  String?         // Online / In-Person / Telephonic
+  locationOrUrl  String?
+  status         String          @default("SCHEDULED") // SCHEDULED, COMPLETED, CANCELLED, RESCHEDULED
+  feedback       String?
+  rating         Int?            // 1-5
+  conductedById  String?
+  conductedBy    User?           @relation("InterviewConductedBy", fields: [conductedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([candidateId])
+  @@index([scheduledAt])
+  @@map("interview_histories")
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  PROBATION
+  NOTICE_PERIOD
+  RESIGNED
+  TERMINATED
+}
+
+model CompanyEmployee {
+  id             String          @id @default(cuid())
+  companyId      String
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  candidateId    String?
+  candidate      JobCandidate?   @relation(fields: [candidateId], references: [id], onDelete: SetNull)
+  vacancyId      String?
+  vacancy        JobVacancy?     @relation(fields: [vacancyId], references: [id], onDelete: SetNull)
+  name           String
+  phone          String
+  email          String?
+  designation    String
+  department     String?
+  joiningDate    DateTime        @default(now())
+  status         EmployeeStatus  @default(ACTIVE)
+  salary         Float?          // Restricted access (Admins & Managers)
+  notes          String?
+  isPlacedViaCrm Boolean         @default(false)
+  createdById    String?
+  createdBy      User?           @relation("EmployeeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  placements     PlacementHistory[]
+
+  @@index([companyId])
+  @@index([candidateId])
+  @@index([status])
+  @@map("company_employees")
+}
+
+model PlacementHistory {
+  id             String           @id @default(cuid())
+  companyId      String
+  company        Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  candidateId    String
+  candidate      JobCandidate     @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  vacancyId      String?
+  vacancy        JobVacancy?      @relation(fields: [vacancyId], references: [id], onDelete: SetNull)
+  employeeId     String?
+  employee       CompanyEmployee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  placedDate     DateTime         @default(now())
+  designation    String
+  packageOffered Float?
+  remarks        String?
+  createdById    String?
+  createdBy      User?            @relation("PlacementCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime         @default(now())
+
+  @@index([companyId])
+  @@index([candidateId])
+  @@map("placement_histories")
+}
+
+model CompanyActivity {
+  id            String   @id @default(cuid())
+  companyId     String
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  action        String
+  description   String
+  performedById String?
+  performedBy   User?    @relation("CompanyActivities", fields: [performedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+
+  @@index([companyId])
+  @@index([createdAt])
+  @@map("company_activities")
+}
+
+// ============================================================================
+// EDUCATION CONSULTANCY MASTER & MANAGEMENT MODELS
+// ============================================================================
+
+model Branch {
+  id        String   @id @default(cuid())
+  name      String
+  code      String   @unique
+  city      String?
+  phone     String?
+  email     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("branches")
+}
+
+model College {
+  id            String   @id @default(cuid())
+  name          String
+  code          String?  @unique
+  city          String?
+  state         String?
+  country       String?  @default("India")
+  contactPerson String?
+  contactNumber String?
+  email         String?
+  website       String?
+  address       String?
+  status        String   @default("ACTIVE")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  feeStructures CollegeFeeStructure[]
+  collegeFees   StudentCollegeFee[]
+
+  @@index([name])
+  @@map("colleges")
+}
+
+model Course {
+  id        String     @id @default(cuid())
+  name      String
+  code      String?    @unique
+  duration  String?
+  stream    String?
+  level     String?
+  studyMode StudyMode? @default(REGULAR)
+  status    String     @default("ACTIVE")
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  feeStructures CollegeFeeStructure[]
+
+  @@index([name])
+  @@map("courses")
+}
+
+model CollegeFeeStructure {
+  id              String   @id @default(cuid())
+  collegeId       String
+  college         College  @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  courseId        String
+  course          Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  academicYear    String
+  admissionFee    Float    @default(0)
+  tuitionFee      Float    @default(0)
+  universityFee   Float    @default(0)
+  eligibilityFee  Float    @default(0)
+  registrationFee Float    @default(0)
+  examFee         Float    @default(0)
+  otherFee        Float    @default(0)
+  totalFee        Float    @default(0)
+  notes           String?
+  createdById     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([collegeId, courseId, academicYear])
+  @@index([collegeId])
+  @@index([courseId])
+  @@index([academicYear])
+  @@map("college_fee_structures")
+}
+
+model AmigoFee {
+  id                  String           @id @default(cuid())
+  studentId           String           @unique
+  student             Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  consultancyFee      Float            @default(0)
+  admissionServiceFee Float            @default(0)
+  otherServiceFee     Float            @default(0)
+  totalFee            Float            @default(0)
+  paidAmount          Float            @default(0)
+  pendingAmount       Float            @default(0)
+  dueDate             DateTime?
+  paymentStatus       PaymentStatus    @default(PENDING)
+  remarks             String?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  payments            AmigoFeePayment[]
+
+  @@index([studentId])
+  @@index([paymentStatus])
+  @@map("amigo_fees")
+}
+
+model AmigoFeePayment {
+  id               String        @id @default(cuid())
+  amigoFeeId       String
+  amigoFee         AmigoFee      @relation(fields: [amigoFeeId], references: [id], onDelete: Cascade)
+  studentId        String
+  amount           Float
+  paymentMethod    PaymentMethod @default(CASH)
+  paymentReference String?
+  paymentDate      DateTime      @default(now())
+  receiptNumber    String        @unique
+  receiptUrl       String?
+  remarks          String?
+  collectedById    String?
+  createdAt        DateTime      @default(now())
+
+  @@index([amigoFeeId])
+  @@index([studentId])
+  @@index([paymentDate])
+  @@map("amigo_fee_payments")
+}
+
+model StudentCollegeFee {
+  id              String              @id @default(cuid())
+  studentId       String              @unique
+  student         Student             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  collegeId       String?
+  college         College?            @relation(fields: [collegeId], references: [id], onDelete: SetNull)
+  courseName      String?
+  academicYear    String?
+  admissionFee    Float               @default(0)
+  tuitionFee      Float               @default(0)
+  universityFee   Float               @default(0)
+  eligibilityFee  Float               @default(0)
+  registrationFee Float               @default(0)
+  examFee         Float               @default(0)
+  otherFee        Float               @default(0)
+  totalFee        Float               @default(0)
+  paidAmount      Float               @default(0)
+  pendingAmount   Float               @default(0)
+  dueDate         DateTime?
+  paymentStatus   PaymentStatus       @default(PENDING)
+  remarks         String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  payments        CollegeFeePayment[]
+
+  @@index([studentId])
+  @@index([collegeId])
+  @@index([paymentStatus])
+  @@map("student_college_fees")
+}
+
+model CollegeFeePayment {
+  id                  String            @id @default(cuid())
+  studentCollegeFeeId String
+  studentCollegeFee   StudentCollegeFee @relation(fields: [studentCollegeFeeId], references: [id], onDelete: Cascade)
+  studentId           String
+  feeType             String            @default("TUITION")
+  amount              Float
+  paymentMethod       PaymentMethod     @default(BANK_TRANSFER)
+  paymentReference    String?
+  paymentDate         DateTime          @default(now())
+  receiptNumber       String            @unique
+  receiptUrl          String?
+  notes               String?
+  recordedById        String?
+  createdAt           DateTime          @default(now())
+
+  @@index([studentCollegeFeeId])
+  @@index([studentId])
+  @@index([paymentDate])
+  @@map("college_fee_payments")
+}
+
+model AgentPartner {
+  id                String            @id @default(cuid())
+  name              String
+  agencyName        String?
+  phone             String?
+  email             String?
+  address           String?
+  city              String?
+  state             String?
+  branch            String?           @default("Kollam (Head Office)")
+  panOrId           String?
+  bankDetails       String?
+  status            String            @default("ACTIVE")
+  totalCommission   Float             @default(0)
+  paidCommission    Float             @default(0)
+  balanceCommission Float             @default(0)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  referredLeads     Lead[]            @relation("ReferredLeads")
+  referredStudents  Student[]         @relation("ReferredStudents")
+  commissions       AgentCommission[]
+  payments          AgentPayment[]
+
+  @@index([name])
+  @@index([phone])
+  @@index([branch])
+  @@map("agent_partners")
+}
+
+model AgentCommission {
+  id               String       @id @default(cuid())
+  agentId          String
+  agent            AgentPartner @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  studentId        String?
+  studentName      String?
+  courseDemanded   String?
+  collegeName      String?
+  commissionAmount Float
+  status           String       @default("PENDING")
+  remarks          String?
+  createdAt        DateTime     @default(now())
+
+  @@index([agentId])
+  @@map("agent_commissions")
+}
+
+model AgentPayment {
+  id               String        @id @default(cuid())
+  agentId          String
+  agent            AgentPartner  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  amount           Float
+  paymentMethod    PaymentMethod @default(BANK_TRANSFER)
+  paymentReference String?
+  paymentDate      DateTime      @default(now())
+  receiptNumber    String        @unique
+  notes            String?
+  recordedById     String?
+  createdAt        DateTime      @default(now())
+
+  @@index([agentId])
+  @@map("agent_payments")
+}
+
+enum CourierStatus {
+  DISPATCHED
+  IN_TRANSIT
+  DELIVERED
+  RETURNED
+}
+
+model CourierRecord {
+  id              String        @id @default(cuid())
+  trackingNumber  String        @unique
+  courierCompany  String
+  dispatchDate    DateTime      @default(now())
+  deliveryDate    DateTime?
+  studentId       String?
+  student         Student?      @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  studentName     String?
+  collegeName     String?
+  senderName      String
+  receiverName    String
+  receiverAddress String?
+  documentDetails String
+  status          CourierStatus @default(DISPATCHED)
+  remarks         String?
+  createdById     String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([trackingNumber])
+  @@index([status])
+  @@map("courier_records")
+}
+
+enum NotificationCategory {
+  ENTRANCE_EXAM
+  KEAM
+  LBS
+  ITI
+  REPORTING_DATE
+  CLASS_COMMENCEMENT
+  FEE_DEADLINE
+  REGISTRATION_DEADLINE
+  DOCUMENT_DEADLINE
+  FOLLOW_UP
+  TASK
+  OTHER
+}
+
+model NotificationItem {
+  id             String               @id @default(cuid())
+  title          String
+  category       NotificationCategory @default(ENTRANCE_EXAM)
+  taskType       String               @default("FOLLOW_UP")
+  sector         Sector?
+  eventDate      DateTime
+  expiryDate     DateTime?
+  reminderPreset String?
+  reminderAt     DateTime?
+  triggeredAt    DateTime?
+  completedAt    DateTime?
+  description    String?
+  linkUrl        String?
+  status         String               @default("ACTIVE")
+  priority       String               @default("MEDIUM")
+  leadId         String?
+  lead           Lead?                @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  studentId      String?
+  student        Student?             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  assignedToId   String?
+  assignedTo     User?                @relation("AssignedNotifications", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdById    String?
+  createdBy      User?                @relation("CreatedNotifications", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  @@index([category])
+  @@index([taskType])
+  @@index([sector])
+  @@index([eventDate])
+  @@index([reminderAt])
+  @@index([status])
+  @@index([status, completedAt, reminderAt])
+  @@index([leadId])
+  @@index([studentId])
+  @@index([assignedToId])
+  @@index([createdById])
+  @@map("notification_items")
+}
+
+enum VisitorStatus {
+  WAITING
+  IN_MEETING
+  COMPLETED
+  CANCELLED
+}
+
+model OfficeVisitor {
+  id                  String        @id @default(cuid())
+  sector              Sector        @default(EDUCATION)
+  visitorName         String
+  phoneNumber         String
+  email               String?
+  purposeOfVisit      String
+  visitDateTime       DateTime      @default(now())
+  enquiryOrStudentRef String?
+  assignedStaffId     String?
+  assignedStaffName   String?
+  branch              String?
+  status              VisitorStatus @default(WAITING)
+  remarks             String?
+  createdById         String?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  @@index([visitDateTime])
+  @@index([status])
+  @@index([sector])
+  @@map("office_visitors")
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+  ON_LEAVE
+}
+
+model HrEmployee {
+  id           String               @id @default(cuid())
+  userId       String?              @unique
+  user         User?                @relation("HrEmployeeUser", fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  employeeCode String               @unique
+  designation  String
+  department   String
+  branch       String?              @default("Kollam (Head Office)")
+  phone        String
+  email        String?
+  joiningDate  DateTime             @default(now())
+  basicSalary  Float                @default(0)
+  allowances   Float                @default(0)
+  status       String               @default("ACTIVE")
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  attendances  EmployeeAttendance[]
+  payrolls     PayrollRecord[]
+
+  @@index([employeeCode])
+  @@index([name])
+  @@index([branch])
+  @@map("hr_employees")
+}
+
+model EmployeeAttendance {
+  id         String           @id @default(cuid())
+  employeeId String
+  employee   HrEmployee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date       DateTime
+  status     AttendanceStatus @default(PRESENT)
+  inTime     String?
+  outTime    String?
+  remarks    String?
+  createdAt  DateTime         @default(now())
+
+  @@unique([employeeId, date])
+  @@index([employeeId])
+  @@index([date])
+  @@map("employee_attendances")
+}
+
+model PayrollRecord {
+  id               String         @id @default(cuid())
+  employeeId       String
+  employee         HrEmployee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  month            String
+  basicSalary      Float
+  allowances       Float          @default(0)
+  deductions       Float          @default(0)
+  netSalary        Float
+  paymentStatus    PaymentStatus  @default(PENDING)
+  paymentDate      DateTime?
+  paymentReference String?
+  paymentMethod    PaymentMethod?
+  remarks          String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@unique([employeeId, month])
+  @@index([employeeId])
+  @@index([month])
+  @@map("payroll_records")
+}
+
+enum ExpenseCategory {
+  OFFICE
+  BRANCH
+  MARKETING
+  STAFF
+  TRAVEL
+  OTHER
+}
+
+enum ExpenseApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model OfficeExpense {
+  id            String                @id @default(cuid())
+  title         String
+  category      ExpenseCategory       @default(OFFICE)
+  amount        Float
+  expenseDate   DateTime              @default(now())
+  branch        String?
+  description   String?
+  receiptUrl    String?
+  paymentMethod PaymentMethod         @default(CASH)
+  status        ExpenseApprovalStatus @default(PENDING)
+  approvedById  String?
+  recordedById  String?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  @@index([category])
+  @@index([expenseDate])
+  @@index([status])
+  @@map("office_expenses")
+}
+
+model GroupChatMessage {
+  id        String   @id @default(cuid())
+  senderId  String
+  sender    User     @relation("GroupChatMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  branch    String   @default("Kollam (Head Office)")
+  content   String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([branch, createdAt])
+  @@index([senderId])
+  @@map("group_chat_messages")
+}

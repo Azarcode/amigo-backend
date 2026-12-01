@@ -1,0 +1,7 @@
+export enum LeadSource {
+  FACEBOOK = 'FACEBOOK',
+  INSTAGRAM = 'INSTAGRAM',
+  WEBSITE = 'WEBSITE',
+  REFERRAL = 'REFERRAL',
+  OTHER = 'OTHER',
+}

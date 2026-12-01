@@ -1,0 +1,7 @@
+export enum PaymentMethod {
+  UPI = 'UPI',
+  BANK_TRANSFER = 'BANK_TRANSFER',
+  CASH = 'CASH',
+  PAYMENT_GATEWAY = 'PAYMENT_GATEWAY',
+  OTHER = 'OTHER',
+}
