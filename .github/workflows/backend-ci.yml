@@ -1,0 +1,44 @@
+name: Backend CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build-and-docker:
+    name: Build NestJS & Verify Dockerfile
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: '10.33.0'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma Client
+        env:
+          # Dummy URL satisfies prisma.config.ts env() without connecting to a database
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+        run: pnpm prisma:generate
+
+      - name: Build NestJS application
+        run: pnpm build
+
+      - name: Build Docker image
+        run: docker build -t amigos-crm-server:ci .
