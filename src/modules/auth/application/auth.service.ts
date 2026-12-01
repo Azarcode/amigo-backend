@@ -30,7 +30,7 @@ export class AuthService {
 
     const isPasswordValid = await PasswordHasher.verify(user.passwordHash, dto.password);
     if (!isPasswordValid) {
-      throw new UnauthorizedException('Invalid email or password');
+      throw new UnauthorizedException('Invalid Email or password');
     }
 
     if (user.status === UserStatus.SUSPENDED) {
