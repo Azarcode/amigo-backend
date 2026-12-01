@@ -1,4 +1,5 @@
 import {
+  IsEmail,
   IsEnum,
   IsIn,
   IsNotEmpty,
@@ -10,7 +11,7 @@ import { PaymentMethodDto } from './fee-management.dtos.js';
 
 // Agent DTOs
 export class CreateAgentDto {
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Agent name is required' })
   @IsString()
   name: string;
 
@@ -18,12 +19,12 @@ export class CreateAgentDto {
   @IsString()
   agencyName?: string;
 
-  @IsOptional()
+  @IsNotEmpty({ message: 'Phone number is required' })
   @IsString()
-  phone?: string;
+  phone: string;
 
   @IsOptional()
-  @IsString()
+  @IsEmail({}, { message: 'Must be a valid email address' })
   email?: string;
 
   @IsOptional()

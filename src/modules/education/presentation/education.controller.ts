@@ -404,7 +404,7 @@ export class EducationController {
   }
 
   @Post('agents')
-  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER)
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER, Role.STAFF)
   @HttpCode(HttpStatus.CREATED)
   createAgent(@Body() dto: CreateAgentDto, @CurrentUser() user: SafeUser) {
     return this.educationService.createAgent(dto, user);

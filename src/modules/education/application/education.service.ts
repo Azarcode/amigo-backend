@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -1597,7 +1598,76 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
     });
     if (!agent) throw new NotFoundException(`Agent Partner not found`);
     assertBranchRecordAccess(user, agent.branch);
-    return agent;
+
+    const scopedBranches = resolveScopedBranchFilter(user);
+    const branchWhere = buildBranchPrismaWhere(scopedBranches, 'branch');
+
+    const matchingUser = await this.prisma.user.findFirst({
+      where: {
+        role: Role.AGENT,
+        OR: [
+          { id },
+          ...(agent.email ? [{ email: agent.email }] : []),
+          ...(agent.phone ? [{ phone: agent.phone }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+
+    const students = await this.prisma.student.findMany({
+      where: {
+        AND: [
+          ...(branchWhere ? [branchWhere] : []),
+          {
+            OR: [
+              { referredByAgentId: id },
+              {
+                AND: [
+                  { referredByAgentId: null },
+                  { lead: { referredByAgentId: id } },
+                ],
+              },
+              ...(matchingUser
+                ? [
+                    {
+                      AND: [
+                        { assignedAgentId: matchingUser.id },
+                        { referredByAgentId: null },
+                        {
+                          OR: [
+                            { leadId: null },
+                            { lead: { referredByAgentId: null } },
+                          ],
+                        },
+                      ],
+                    },
+                  ]
+                : []),
+            ],
+          },
+        ],
+      },
+      select: {
+        id: true,
+        studentId: true,
+        leadId: true,
+        name: true,
+        phone: true,
+        email: true,
+        branch: true,
+        courseSelected: true,
+        collegePreferred: true,
+        admissionStatus: true,
+        admissionDate: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return {
+      ...agent,
+      students,
+    };
   }
 
   async getAgentAssociatedRecords(agentId: string, sector: string = 'EDUCATION', user?: SafeUser) {
@@ -1752,9 +1822,29 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
               ...(branchWhere ? [branchWhere] : []),
               {
                 OR: [
-                  ...(matchingUser ? [{ assignedAgentId: matchingUser.id }] : []),
+                  ...(matchingUser
+                    ? [
+                        {
+                          AND: [
+                            { assignedAgentId: matchingUser.id },
+                            { referredByAgentId: null },
+                            {
+                              OR: [
+                                { leadId: null },
+                                { lead: { referredByAgentId: null } },
+                              ],
+                            },
+                          ],
+                        },
+                      ]
+                    : []),
                   { referredByAgentId: agentId },
-                  { lead: { referredByAgentId: agentId } },
+                  {
+                    AND: [
+                      { referredByAgentId: null },
+                      { lead: { referredByAgentId: agentId } },
+                    ],
+                  },
                   ...(commStudentIds.length > 0 ? [{ id: { in: commStudentIds } }] : []),
                   ...(commStudentNames.length > 0 ? [{ name: { in: commStudentNames } }] : []),
                 ],
@@ -1890,6 +1980,8 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
           name: agent.name,
           agencyName: agent.agencyName,
           phone: agent.phone,
+          email: agent.email,
+          city: agent.city,
           branch: agent.branch,
         },
         sector: 'EDUCATION',
@@ -1902,9 +1994,39 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
 
   async createAgent(dto: CreateAgentDto, user?: SafeUser) {
     const branch = resolveAssignableBranch(user, dto.branch);
+    const cleanName = dto.name.trim().replace(/\s+/g, ' ');
+    const cleanPhone = dto.phone.trim();
+    const cleanEmail = dto.email?.trim().toLowerCase() || null;
+    const cleanCity = dto.city?.trim() || null;
+
+    if (!cleanName) {
+      throw new BadRequestException('Agent name is required');
+    }
+    if (!cleanPhone) {
+      throw new BadRequestException('Phone number is required');
+    }
+
+    const existing = await this.prisma.agentPartner.findFirst({
+      where: {
+        OR: [
+          { phone: cleanPhone },
+          ...(cleanEmail ? [{ email: { equals: cleanEmail, mode: 'insensitive' as const } }] : []),
+        ],
+      },
+    });
+    if (existing) {
+      throw new ConflictException(
+        `An agent with this ${existing.phone === cleanPhone ? 'phone number' : 'email'} already exists (${existing.name}).`,
+      );
+    }
+
     return this.prisma.agentPartner.create({
       data: {
         ...dto,
+        name: cleanName,
+        phone: cleanPhone,
+        email: cleanEmail,
+        city: cleanCity,
         branch,
       },
     });

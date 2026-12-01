@@ -36,6 +36,26 @@ export async function resolveOrCreateReferredAgent(
 ): Promise<ResolvedAgentReferral> {
   const { referredByAgentName, referredByAgentId, assignedBranch, currentUser } = params;
 
+  if (referredByAgentId !== undefined) {
+    const trimmedId = referredByAgentId.trim();
+    if (!trimmedId) {
+      return { referredByAgentId: null, referredByAgentName: null };
+    }
+
+    const agent = await prisma.agentPartner.findUnique({
+      where: { id: trimmedId },
+      select: { id: true, name: true, branch: true },
+    });
+    if (!agent) {
+      throw new NotFoundException(`Referring Agent Partner with ID "${trimmedId}" not found`);
+    }
+    assertBranchRecordAccess(currentUser, agent.branch);
+    return {
+      referredByAgentId: agent.id,
+      referredByAgentName: normalizeAgentName(agent.name),
+    };
+  }
+
   if (referredByAgentName !== undefined) {
     const cleanName = normalizeAgentName(referredByAgentName);
     if (!cleanName) {
@@ -156,26 +176,6 @@ export async function resolveOrCreateReferredAgent(
     return {
       referredByAgentId: created.id,
       referredByAgentName: created.name,
-    };
-  }
-
-  if (referredByAgentId !== undefined) {
-    const trimmedId = referredByAgentId.trim();
-    if (!trimmedId) {
-      return { referredByAgentId: null, referredByAgentName: null };
-    }
-
-    const agent = await prisma.agentPartner.findUnique({
-      where: { id: trimmedId },
-      select: { id: true, name: true, branch: true },
-    });
-    if (!agent) {
-      throw new NotFoundException(`Referring Agent Partner with ID "${trimmedId}" not found`);
-    }
-    assertBranchRecordAccess(currentUser, agent.branch);
-    return {
-      referredByAgentId: agent.id,
-      referredByAgentName: normalizeAgentName(agent.name),
     };
   }
 
