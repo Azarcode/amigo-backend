@@ -16,6 +16,7 @@ import { QueryStudentPaymentsDto } from '../presentation/dtos/query-student-paym
 import { ReassignAgentDto } from '../presentation/dtos/reassign-agent.dto.js';
 import { ReassignStudentAdminsDto } from '../presentation/dtos/reassign-admins.dto.js';
 import { RecordPaymentDto } from '../presentation/dtos/record-payment.dto.js';
+import { UpdatePaymentDto } from '../presentation/dtos/update-payment.dto.js';
 import { UpdateStatusDto } from '../presentation/dtos/update-status.dto.js';
 import { UpdateStudentDto } from '../presentation/dtos/update-student.dto.js';
 import { AddStudentActivityUseCase } from './use-cases/add-student-activity.use-case.js';
@@ -32,6 +33,7 @@ import { ManageDocumentsUseCase } from './use-cases/manage-documents.use-case.js
 import { ReassignAgentUseCase } from './use-cases/reassign-agent.use-case.js';
 import { ReassignStudentAdminsUseCase } from './use-cases/reassign-student-admins.use-case.js';
 import { RecordPaymentUseCase } from './use-cases/record-payment.use-case.js';
+import { UpdatePaymentUseCase } from './use-cases/update-payment.use-case.js';
 import { UpdateStudentStatusUseCase } from './use-cases/update-student-status.use-case.js';
 import { UpdateStudentUseCase } from './use-cases/update-student.use-case.js';
 import { DeletePaymentDto } from '../presentation/dtos/delete-payment.dto.js';
@@ -47,6 +49,7 @@ export class StudentsService {
     private readonly updateStudentUseCase: UpdateStudentUseCase,
     private readonly manageDocumentsUseCase: ManageDocumentsUseCase,
     private readonly recordPaymentUseCase: RecordPaymentUseCase,
+    private readonly updatePaymentUseCase: UpdatePaymentUseCase,
     private readonly deletePaymentUseCase: DeletePaymentUseCase,
     private readonly updateStudentStatusUseCase: UpdateStudentStatusUseCase,
     private readonly reassignAgentUseCase: ReassignAgentUseCase,
@@ -129,6 +132,15 @@ export class StudentsService {
     currentUser: SafeUser,
   ): Promise<StudentPayment> {
     return this.recordPaymentUseCase.execute(studentId, dto, currentUser);
+  }
+
+  updatePayment(
+    studentId: string,
+    paymentId: string,
+    dto: UpdatePaymentDto,
+    currentUser: SafeUser,
+  ): Promise<StudentPayment> {
+    return this.updatePaymentUseCase.execute(studentId, paymentId, dto, currentUser);
   }
 
   deletePayment(

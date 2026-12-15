@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { normalizeAcademicYear } from '../../../../common/utils/academic-year.util.js';
 import { resolveScopedBranchFilter } from '../../../../common/utils/branch-access.util.js';
 import { SafeUser } from '../../../users/domain/entities/user.entity.js';
 import { Role } from '../../../users/domain/enums/role.enum.js';
@@ -22,6 +23,7 @@ export interface GetLeadsQuery {
   courseDemanded?: string;
   calledById?: string;
   branch?: string;
+  academicYear?: string;
   search?: string;
   nextFollowUpFrom?: string;
   nextFollowUpTo?: string;
@@ -60,6 +62,7 @@ export class GetLeadsUseCase {
     const effectiveCalledById = isPrivileged ? query.calledById : undefined;
     const createdByOrCalledById = isPrivileged ? undefined : currentUser.id;
     const allowedBranchesFilter = resolveScopedBranchFilter(currentUser, query.branch);
+    const academicYear = normalizeAcademicYear(query.academicYear) ?? undefined;
 
     const nextFollowUpFrom = query.nextFollowUpFrom ? new Date(query.nextFollowUpFrom) : undefined;
     const nextFollowUpTo = query.nextFollowUpTo ? new Date(query.nextFollowUpTo) : undefined;
@@ -69,6 +72,7 @@ export class GetLeadsUseCase {
       leadStatus: query.leadStatus,
       studyMode: query.studyMode,
       source: query.source,
+      academicYear,
       courseDemanded: query.courseDemanded,
       calledById: effectiveCalledById,
       createdByOrCalledById,

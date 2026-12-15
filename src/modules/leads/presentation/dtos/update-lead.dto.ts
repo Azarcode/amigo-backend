@@ -52,6 +52,10 @@ export class UpdateLeadDto {
   @IsString()
   areaPreferred?: string;
 
+  @IsOptional()
+  @IsString()
+  academicYear?: string;
+
   // Job Sector Fields
   @IsOptional()
   @IsString()

@@ -38,12 +38,6 @@ export class DeleteStudentUseCase {
       where: { id },
       include: {
         payments: true,
-        amigoFee: {
-          include: { payments: true },
-        },
-        collegeFee: {
-          include: { payments: true },
-        },
       },
     });
 
@@ -54,19 +48,10 @@ export class DeleteStudentUseCase {
     assertBranchRecordAccess(currentUser, student.branch);
 
     // Financial & Audit Protection: Prevent deletion if student has recorded payments
-    const studentPaymentsTotal = (student.payments || []).reduce(
+    const totalPaymentsRecorded = (student.payments || []).reduce(
       (sum: number, p: any) => sum + (p.amount || 0),
       0,
     );
-    const amigoPaid =
-      student.amigoFee?.paidAmount ||
-      (student.amigoFee?.payments || []).reduce((sum: number, p: any) => sum + (p.amount || 0), 0) ||
-      0;
-    const collegePaid =
-      student.collegeFee?.paidAmount ||
-      (student.collegeFee?.payments || []).reduce((sum: number, p: any) => sum + (p.amount || 0), 0) ||
-      0;
-    const totalPaymentsRecorded = studentPaymentsTotal + amigoPaid + collegePaid;
 
     if (totalPaymentsRecorded > 0) {
       throw new BadRequestException(
@@ -79,18 +64,7 @@ export class DeleteStudentUseCase {
       // 1. Delete associated student payments
       await tx.studentPayment.deleteMany({ where: { studentId: id } });
 
-      // 2. Delete fee structures
-      if (student.amigoFee) {
-        await tx.amigoFeePayment.deleteMany({ where: { amigoFeeId: student.amigoFee.id } });
-        await tx.amigoFee.delete({ where: { id: student.amigoFee.id } });
-      }
-
-      if (student.collegeFee) {
-        await tx.collegeFeePayment.deleteMany({ where: { studentCollegeFeeId: student.collegeFee.id } });
-        await tx.studentCollegeFee.delete({ where: { id: student.collegeFee.id } });
-      }
-
-      // 3. Delete documents, status history, activities, admin assignments
+      // 2. Delete documents, status history, activities, admin assignments
       await tx.studentDocument.deleteMany({ where: { studentId: id } });
       await tx.studentStatusHistory.deleteMany({ where: { studentId: id } });
       await tx.studentActivity.deleteMany({ where: { studentId: id } });

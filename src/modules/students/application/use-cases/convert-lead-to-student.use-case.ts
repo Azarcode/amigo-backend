@@ -7,6 +7,10 @@ import { PrismaService } from '../../../../infrastructure/prisma/prisma.service.
 import type { SafeUser } from '../../../users/domain/entities/user.entity.js';
 import { Student } from '../../domain/entities/student.entity.js';
 import {
+  calculateStructureTotalFee,
+  pickMatchingFeeStructure,
+} from '../../domain/fee-calculation.utils.js';
+import {
   ConvertLeadData,
   STUDENT_REPOSITORY,
   type IStudentRepository,
@@ -24,7 +28,7 @@ export class ConvertLeadToStudentUseCase {
   async execute(dto: ConvertLeadDto, currentUser: SafeUser): Promise<Student> {
     const sourceLead = await this.prisma.lead.findUnique({
       where: { id: dto.leadId },
-      select: { id: true, branch: true },
+      select: { id: true, branch: true, academicYear: true },
     });
     if (!sourceLead) {
       throw new NotFoundException(`Lead with ID '${dto.leadId}' not found`);
@@ -49,7 +53,29 @@ export class ConvertLeadToStudentUseCase {
       validatedCollegeName = configuredCollege.name;
     }
 
-    const effectiveFee = Number(dto.originalFee ?? dto.totalFee ?? 0);
+    let effectiveFee = Number(dto.originalFee ?? dto.totalFee ?? 0);
+    if (
+      dto.originalFee === undefined &&
+      dto.totalFee === undefined &&
+      validatedCollegeName &&
+      dto.courseSelected?.trim()
+    ) {
+      const candidates = await this.prisma.collegeFeeStructure.findMany({
+        where: {
+          college: { name: { equals: validatedCollegeName, mode: 'insensitive' } },
+        },
+        include: { college: true, course: true },
+      });
+      const matchedStructure = pickMatchingFeeStructure(
+        candidates,
+        validatedCollegeName,
+        dto.courseSelected,
+        sourceLead.academicYear,
+      );
+      if (matchedStructure) {
+        effectiveFee = calculateStructureTotalFee(matchedStructure);
+      }
+    }
 
     const data: ConvertLeadData = {
       leadId: dto.leadId,

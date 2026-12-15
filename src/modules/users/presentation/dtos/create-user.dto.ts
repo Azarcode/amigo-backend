@@ -42,14 +42,6 @@ export class CreateUserDto {
 
   @IsOptional()
   @IsBoolean()
-  canAccessAmigoFees?: boolean;
-
-  @IsOptional()
-  @IsBoolean()
-  canAccessCollegeFees?: boolean;
-
-  @IsOptional()
-  @IsBoolean()
   canAccessGroupChat?: boolean;
 
   @IsOptional()

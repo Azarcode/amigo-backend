@@ -7,7 +7,14 @@ import {
   IsOptional,
   IsString,
 } from 'class-validator';
-import { PaymentMethodDto } from './fee-management.dtos.js';
+
+export enum PaymentMethodDto {
+  UPI = 'UPI',
+  BANK_TRANSFER = 'BANK_TRANSFER',
+  CASH = 'CASH',
+  PAYMENT_GATEWAY = 'PAYMENT_GATEWAY',
+  OTHER = 'OTHER',
+}
 
 // Agent DTOs
 export class CreateAgentDto {

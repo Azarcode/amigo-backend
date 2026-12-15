@@ -28,6 +28,7 @@ interface PrismaLeadRecord {
   educationalQualification: string | null;
   studyMode: string | null;
   areaPreferred: string | null;
+  academicYear: string | null;
   currentLocation: string | null;
   jobPreference: string | null;
   preferredIndustry: string | null;
@@ -192,6 +193,7 @@ export class PrismaLeadRepository implements ILeadRepository {
       educationalQualification: raw.educationalQualification,
       studyMode: (raw.studyMode as StudyMode) ?? null,
       areaPreferred: raw.areaPreferred,
+      academicYear: raw.academicYear ?? null,
       currentLocation: raw.currentLocation,
       jobPreference: raw.jobPreference,
       preferredIndustry: raw.preferredIndustry,
@@ -294,6 +296,7 @@ export class PrismaLeadRepository implements ILeadRepository {
         educationalQualification: data.educationalQualification?.trim() ?? null,
         studyMode: data.studyMode ?? null,
         areaPreferred: data.areaPreferred?.trim() ?? null,
+        academicYear: data.academicYear?.trim() || null,
         currentLocation: data.currentLocation?.trim() ?? null,
         jobPreference: data.jobPreference?.trim() ?? null,
         preferredIndustry: data.preferredIndustry?.trim() ?? null,
@@ -366,6 +369,10 @@ export class PrismaLeadRepository implements ILeadRepository {
 
     if (filter.source) {
       where.source = filter.source;
+    }
+
+    if (filter.academicYear) {
+      where.academicYear = filter.academicYear;
     }
 
     if (filter.calledById) {
@@ -506,6 +513,9 @@ export class PrismaLeadRepository implements ILeadRepository {
     if (data.studyMode !== undefined) updatePayload.studyMode = data.studyMode;
     if (data.areaPreferred !== undefined) {
       updatePayload.areaPreferred = data.areaPreferred?.trim() ?? null;
+    }
+    if (data.academicYear !== undefined) {
+      updatePayload.academicYear = data.academicYear?.trim() || null;
     }
     if (data.currentLocation !== undefined) {
       updatePayload.currentLocation = data.currentLocation?.trim() ?? null;

@@ -42,6 +42,7 @@ export class GetStudentsUseCase {
       assignedAgentId: effectiveAgentId,
       collegePreferred: query.collegePreferred,
       courseSelected: query.courseSelected,
+      academicYear: query.academicYear,
       studyMode: query.studyMode,
       allowedBranchesFilter,
       skip,

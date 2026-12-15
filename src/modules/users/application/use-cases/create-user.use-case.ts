@@ -30,8 +30,6 @@ export interface CreateUserInput {
   role?: Role;
   status?: UserStatus;
   allowedSectors?: string[];
-  canAccessAmigoFees?: boolean;
-  canAccessCollegeFees?: boolean;
   canAccessGroupChat?: boolean;
   allowedBranches?: string[];
   menuPermissions?: Record<string, boolean>;
@@ -140,8 +138,6 @@ export class CreateUserUseCase {
         input.allowedSectors && input.allowedSectors.length > 0
           ? input.allowedSectors
           : ['EDUCATION'],
-      canAccessAmigoFees: isNonPrivilegedCreator ? false : Boolean(input.canAccessAmigoFees),
-      canAccessCollegeFees: isNonPrivilegedCreator ? false : Boolean(input.canAccessCollegeFees),
       canAccessGroupChat: isNonPrivilegedCreator ? false : Boolean(input.canAccessGroupChat),
       allowedBranches: resolvedBranches,
       menuPermissions: input.menuPermissions,

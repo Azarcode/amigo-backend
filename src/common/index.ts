@@ -7,3 +7,4 @@ export * from './guards/jwt-auth.guard.js';
 export * from './security/password-hasher.js';
 export * from './idempotency/idempotency.interceptor.js';
 export * from './utils/branch-access.util.js';
+export * from './utils/academic-year.util.js';

@@ -14,6 +14,10 @@ import type { SafeUser } from '../../../users/domain/entities/user.entity.js';
 import { Role } from '../../../users/domain/enums/role.enum.js';
 import { Student } from '../../domain/entities/student.entity.js';
 import {
+  calculateStructureTotalFee,
+  pickMatchingFeeStructure,
+} from '../../domain/fee-calculation.utils.js';
+import {
   STUDENT_REPOSITORY,
   type IStudentRepository,
   UpdateStudentData,
@@ -82,6 +86,49 @@ export class UpdateStudentUseCase {
       );
     }
 
+    const effectiveCollegeName =
+      normalizedCollegePreferred !== undefined
+        ? normalizedCollegePreferred.trim()
+        : existing.collegePreferred?.trim() || '';
+    const effectiveCourseName =
+      dto.courseSelected !== undefined
+        ? dto.courseSelected.trim()
+        : existing.courseSelected?.trim() || '';
+    const effectiveAcademicYear =
+      dto.academicYear !== undefined
+        ? dto.academicYear.trim() || null
+        : existing.academicYear ?? null;
+
+    let autoFetchedStructureFee: number | undefined;
+    const isCollegeOrCourseChanged =
+      dto.collegePreferred !== undefined ||
+      dto.courseSelected !== undefined ||
+      dto.academicYear !== undefined;
+
+    if (
+      dto.originalFee === undefined &&
+      dto.totalFee === undefined &&
+      isCollegeOrCourseChanged &&
+      effectiveCollegeName &&
+      effectiveCourseName
+    ) {
+      const candidateStructures = await this.prisma.collegeFeeStructure.findMany({
+        where: {
+          college: { name: { equals: effectiveCollegeName, mode: 'insensitive' } },
+        },
+        include: { college: true, course: true },
+      });
+      const matchedStructure = pickMatchingFeeStructure(
+        candidateStructures,
+        effectiveCollegeName,
+        effectiveCourseName,
+        effectiveAcademicYear,
+      );
+      if (matchedStructure) {
+        autoFetchedStructureFee = calculateStructureTotalFee(matchedStructure);
+      }
+    }
+
     const baseOriginalFee =
       existing.originalFee > 0
         ? existing.originalFee
@@ -92,7 +139,8 @@ export class UpdateStudentUseCase {
     const feeInputsChanged =
       dto.originalFee !== undefined ||
       dto.totalFee !== undefined ||
-      dto.discountAmount !== undefined;
+      dto.discountAmount !== undefined ||
+      autoFetchedStructureFee !== undefined;
 
     let originalFeeUpdate: number | undefined;
     let discountAmountUpdate: number | undefined;
@@ -106,6 +154,8 @@ export class UpdateStudentUseCase {
       const effectiveOriginalFee =
         dto.originalFee !== undefined
           ? Number(dto.originalFee)
+          : autoFetchedStructureFee !== undefined
+          ? autoFetchedStructureFee
           : dto.totalFee !== undefined
           ? Number(dto.totalFee)
           : baseOriginalFee;
@@ -168,6 +218,7 @@ export class UpdateStudentUseCase {
       discountAuditDescription,
       totalFee: totalFeeUpdate,
       branch: resolvedBranch,
+      academicYear: dto.academicYear !== undefined ? dto.academicYear.trim() || null : undefined,
       remarks: dto.remarks,
     };
 

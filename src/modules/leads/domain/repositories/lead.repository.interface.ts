@@ -11,6 +11,7 @@ export interface FindLeadsFilter {
   courseDemanded?: string;
   studyMode?: StudyMode;
   source?: LeadSource;
+  academicYear?: string;
   calledById?: string;
   createdByOrCalledById?: string;
   allowedBranchesFilter?: string[] | null;
@@ -37,6 +38,7 @@ export interface CreateLeadData {
   educationalQualification?: string | null;
   studyMode?: StudyMode | null;
   areaPreferred?: string | null;
+  academicYear?: string | null;
 
   // Job fields
   currentLocation?: string | null;
@@ -79,6 +81,7 @@ export interface UpdateLeadData {
   educationalQualification?: string | null;
   studyMode?: StudyMode | null;
   areaPreferred?: string | null;
+  academicYear?: string | null;
 
   // Job fields
   currentLocation?: string | null;

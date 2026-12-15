@@ -97,6 +97,7 @@ export interface UpdateStudentData {
   discountAuditDescription?: string | null;
   totalFee?: number;
   branch?: string | null;
+  academicYear?: string | null;
   remarks?: string | null;
 }
 
@@ -107,6 +108,7 @@ export interface FindStudentsFilter {
   assignedAgentId?: string;
   collegePreferred?: string;
   courseSelected?: string;
+  academicYear?: string;
   studyMode?: StudyMode;
   allowedBranchesFilter?: string[] | null;
   skip?: number;
@@ -137,6 +139,19 @@ export interface CreatePaymentData {
   recordedById?: string | null;
 }
 
+export interface UpdatePaymentData {
+  amount?: number;
+  paymentMethod?: PaymentMethod;
+  paymentFrom?: PaymentParty;
+  paymentTo?: PaymentParty;
+  paymentReference?: string | null;
+  paymentDate?: Date;
+  receiptUrl?: string | null;
+  remarks?: string | null;
+  paymentStatus?: PaymentStatus;
+  updatedById?: string | null;
+}
+
 export interface FindPaymentsFilter {
   paymentFrom?: PaymentParty;
   paymentTo?: PaymentParty;
@@ -155,6 +170,7 @@ export interface IStudentRepository {
   findDocumentById(documentId: string): Promise<StudentDocument | null>;
   deleteDocument(documentId: string): Promise<StudentDocument>;
   addPayment(studentId: string, data: CreatePaymentData): Promise<StudentPayment>;
+  updatePayment(studentId: string, paymentId: string, data: UpdatePaymentData): Promise<StudentPayment>;
   findPayments(studentId: string, filter?: FindPaymentsFilter): Promise<StudentPayment[]>;
   deletePayment(
     studentId: string,

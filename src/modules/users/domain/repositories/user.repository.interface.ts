@@ -19,8 +19,6 @@ export interface CreateUserData {
   role?: Role;
   status?: UserStatus;
   allowedSectors?: string[];
-  canAccessAmigoFees?: boolean;
-  canAccessCollegeFees?: boolean;
   canAccessGroupChat?: boolean;
   allowedBranches?: string[];
   menuPermissions?: Record<string, boolean> | null;
@@ -31,8 +29,6 @@ export interface UpdateUserData {
   phone?: string | null;
   role?: Role;
   allowedSectors?: string[];
-  canAccessAmigoFees?: boolean;
-  canAccessCollegeFees?: boolean;
   canAccessGroupChat?: boolean;
   allowedBranches?: string[];
   menuPermissions?: Record<string, boolean> | null;
@@ -51,8 +47,6 @@ export interface IUserRepository {
     data: {
       role?: Role;
       allowedSectors?: string[];
-      canAccessAmigoFees?: boolean;
-      canAccessCollegeFees?: boolean;
       canAccessGroupChat?: boolean;
       allowedBranches?: string[];
       menuPermissions?: Record<string, boolean> | null;

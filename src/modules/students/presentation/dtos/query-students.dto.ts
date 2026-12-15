@@ -34,6 +34,10 @@ export class QueryStudentsDto {
   branch?: string;
 
   @IsOptional()
+  @IsString()
+  academicYear?: string;
+
+  @IsOptional()
   @IsEnum(StudyMode)
   studyMode?: StudyMode;
 

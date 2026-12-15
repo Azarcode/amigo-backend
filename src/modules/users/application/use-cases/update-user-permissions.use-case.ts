@@ -22,8 +22,6 @@ import {
 export interface UpdateUserPermissionsInput {
   role?: Role;
   allowedSectors?: string[];
-  canAccessAmigoFees?: boolean;
-  canAccessCollegeFees?: boolean;
   canAccessGroupChat?: boolean;
   allowedBranches?: string[];
   menuPermissions?: Record<string, boolean> | null;

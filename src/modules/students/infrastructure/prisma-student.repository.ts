@@ -27,6 +27,7 @@ import {
   getPaymentDirectionValidationError,
 } from '../domain/enums/payment-party.enum.js';
 import { PaymentStatus } from '../domain/enums/payment-status.enum.js';
+import { calculateStudentFeeTotals as computeStudentFeeTotals } from '../domain/fee-calculation.utils.js';
 import {
   ConvertLeadData,
   CreateDocumentData,
@@ -35,6 +36,7 @@ import {
   FindPaymentsFilter,
   FindStudentsFilter,
   IStudentRepository,
+  UpdatePaymentData,
   UpdateStudentData,
 } from '../domain/repositories/student.repository.interface.js';
 
@@ -96,6 +98,7 @@ export class PrismaStudentRepository implements IStudentRepository {
       admissionDate: raw.admissionDate,
       admissionStatus: raw.admissionStatus as AdmissionStatus,
       branch: raw.branch ?? null,
+      academicYear: raw.academicYear ?? null,
       assignedAgentId: raw.assignedAgentId,
       assignedAgent: raw.assignedAgent
         ? {
@@ -296,6 +299,7 @@ export class PrismaStudentRepository implements IStudentRepository {
             feeBalance,
             feeStatus,
             branch: data.branch?.trim() || lead.branch || HEAD_OFFICE_BRANCH,
+            academicYear: lead.academicYear ?? null,
             remarks: data.remarks?.trim() || null,
             statusHistory: {
               create: {
@@ -537,6 +541,10 @@ export class PrismaStudentRepository implements IStudentRepository {
       where.studyMode = filter.studyMode;
     }
 
+    if (filter.academicYear) {
+      where.academicYear = filter.academicYear;
+    }
+
     const branchWhere = buildBranchPrismaWhere(filter.allowedBranchesFilter ?? null, 'branch');
     if (branchWhere) {
       where.AND = [...(where.AND || []), branchWhere];
@@ -617,17 +625,21 @@ export class PrismaStudentRepository implements IStudentRepository {
       if (data.discountAppliedById !== undefined) updatePayload.discountAppliedById = data.discountAppliedById;
       if (data.discountAppliedAt !== undefined) updatePayload.discountAppliedAt = data.discountAppliedAt;
       if (data.branch !== undefined) updatePayload.branch = data.branch?.trim() || null;
+      if (data.academicYear !== undefined) {
+        updatePayload.academicYear = data.academicYear?.trim() || null;
+      }
 
       if (data.totalFee !== undefined) {
         const totalFee = Number(data.totalFee);
-        const feeBalance = Math.max(0, totalFee - existing.feePaid);
-        let feeStatus: PaymentStatus = PaymentStatus.PENDING;
-        if (existing.feePaid >= totalFee && totalFee > 0) {
-          feeStatus = PaymentStatus.PAID;
-        } else if (existing.feePaid > 0) {
-          feeStatus = PaymentStatus.PARTIALLY_PAID;
-        }
+        const existingPayments = await tx.studentPayment.findMany({
+          where: { studentId: id, paymentStatus: PaymentStatus.PAID },
+        });
+        const { feePaid, feeBalance, feeStatus } = computeStudentFeeTotals(
+          existingPayments,
+          totalFee,
+        );
         updatePayload.totalFee = totalFee;
+        updatePayload.feePaid = feePaid;
         updatePayload.feeBalance = feeBalance;
         updatePayload.feeStatus = feeStatus;
       }
@@ -770,23 +782,7 @@ export class PrismaStudentRepository implements IStudentRepository {
     paidPayments: { amount: number; paymentFrom?: string | null; paymentTo?: string | null }[],
     totalFee: number,
   ): { feePaid: number; feeBalance: number; feeStatus: PaymentStatus } {
-    const totalFromStudent = paidPayments
-      .filter((p) => (p.paymentFrom ?? PaymentParty.STUDENT) === PaymentParty.STUDENT)
-      .reduce((sum, p) => sum + p.amount, 0);
-    const totalRefundedToStudent = paidPayments
-      .filter((p) => p.paymentTo === PaymentParty.STUDENT)
-      .reduce((sum, p) => sum + p.amount, 0);
-    const feePaid = Math.max(0, totalFromStudent - totalRefundedToStudent);
-    const feeBalance = Math.max(0, totalFee - feePaid);
-
-    let feeStatus: PaymentStatus = PaymentStatus.PENDING;
-    if (feePaid >= totalFee && totalFee > 0) {
-      feeStatus = PaymentStatus.PAID;
-    } else if (feePaid > 0) {
-      feeStatus = PaymentStatus.PARTIALLY_PAID;
-    }
-
-    return { feePaid, feeBalance, feeStatus };
+    return computeStudentFeeTotals(paidPayments, totalFee);
   }
 
   async findPayments(
@@ -924,6 +920,107 @@ export class PrismaStudentRepository implements IStudentRepository {
     },
     TRANSACTION_OPTIONS,
   );
+  }
+
+  async updatePayment(
+    studentId: string,
+    paymentId: string,
+    data: UpdatePaymentData,
+  ): Promise<StudentPayment> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const student = await tx.student.findUnique({ where: { id: studentId } });
+        if (!student) {
+          throw new NotFoundException(`Student with ID '${studentId}' not found`);
+        }
+
+        const existing = await tx.studentPayment.findUnique({ where: { id: paymentId } });
+        if (!existing || existing.studentId !== studentId) {
+          throw new NotFoundException(`Payment record '${paymentId}' not found for this student`);
+        }
+
+        const nextFrom = data.paymentFrom ?? (existing.paymentFrom as PaymentParty) ?? PaymentParty.STUDENT;
+        const nextTo = data.paymentTo ?? (existing.paymentTo as PaymentParty) ?? PaymentParty.AMIGO;
+        const directionError = getPaymentDirectionValidationError(nextFrom, nextTo);
+        if (directionError) {
+          throw new BadRequestException(directionError);
+        }
+
+        if (data.amount !== undefined && data.amount <= 0) {
+          throw new BadRequestException('Payment amount must be greater than zero');
+        }
+
+        const updatedPayment = await tx.studentPayment.update({
+          where: { id: paymentId },
+          data: {
+            ...(data.amount !== undefined ? { amount: data.amount } : {}),
+            ...(data.paymentMethod !== undefined ? { paymentMethod: data.paymentMethod } : {}),
+            paymentFrom: nextFrom,
+            paymentTo: nextTo,
+            ...(data.paymentReference !== undefined
+              ? { paymentReference: data.paymentReference?.trim() || null }
+              : {}),
+            ...(data.paymentDate !== undefined ? { paymentDate: data.paymentDate } : {}),
+            ...(data.receiptUrl !== undefined ? { receiptUrl: data.receiptUrl?.trim() || null } : {}),
+            ...(data.remarks !== undefined ? { remarks: data.remarks?.trim() || null } : {}),
+            ...(data.paymentStatus !== undefined ? { paymentStatus: data.paymentStatus } : {}),
+          },
+          include: {
+            recordedBy: { select: userSummarySelect },
+          },
+        });
+
+        const paidPayments = await tx.studentPayment.findMany({
+          where: {
+            studentId,
+            paymentStatus: PaymentStatus.PAID,
+          },
+        });
+
+        const { feePaid, feeBalance, feeStatus } = this.calculateStudentFeeTotals(
+          paidPayments,
+          student.totalFee,
+        );
+
+        await tx.student.update({
+          where: { id: studentId },
+          data: {
+            feePaid,
+            feeBalance,
+            feeStatus,
+          },
+        });
+
+        const directionLabel = `${PAYMENT_PARTY_LABELS[nextFrom]} → ${PAYMENT_PARTY_LABELS[nextTo]}`;
+        await tx.studentActivity.create({
+          data: {
+            studentId,
+            action: 'PAYMENT_UPDATED',
+            description: `Payment (${directionLabel}) updated to ₹${updatedPayment.amount.toLocaleString('en-IN')} via ${updatedPayment.paymentMethod}`,
+            performedById: data.updatedById ?? null,
+          },
+        });
+
+        return new StudentPayment({
+          id: updatedPayment.id,
+          studentId: updatedPayment.studentId,
+          amount: updatedPayment.amount,
+          paymentMethod: updatedPayment.paymentMethod as PaymentMethod,
+          paymentFrom: (updatedPayment.paymentFrom as PaymentParty) ?? PaymentParty.STUDENT,
+          paymentTo: (updatedPayment.paymentTo as PaymentParty) ?? PaymentParty.AMIGO,
+          paymentReference: updatedPayment.paymentReference,
+          paymentDate: updatedPayment.paymentDate,
+          paymentStatus: updatedPayment.paymentStatus as PaymentStatus,
+          receiptUrl: updatedPayment.receiptUrl,
+          remarks: updatedPayment.remarks,
+          recordedById: updatedPayment.recordedById,
+          recordedBy: updatedPayment.recordedBy,
+          createdAt: updatedPayment.createdAt,
+          updatedAt: updatedPayment.updatedAt,
+        });
+      },
+      TRANSACTION_OPTIONS,
+    );
   }
 
   async deletePayment(

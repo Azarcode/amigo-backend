@@ -99,5 +99,9 @@ export class UpdateStudentDto {
 
   @IsOptional()
   @IsString()
+  academicYear?: string;
+
+  @IsOptional()
+  @IsString()
   remarks?: string;
 }

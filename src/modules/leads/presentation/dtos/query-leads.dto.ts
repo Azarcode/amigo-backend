@@ -54,6 +54,10 @@ export class QueryLeadsDto {
 
   @IsString()
   @IsOptional()
+  academicYear?: string;
+
+  @IsString()
+  @IsOptional()
   search?: string;
 
   @IsDateString()

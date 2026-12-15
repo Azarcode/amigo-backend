@@ -13,6 +13,9 @@ import {
   HEAD_OFFICE_BRANCH,
   assertBranchRecordAccess,
   buildBranchPrismaWhere,
+  getDynamicDefaultAcademicYears,
+  mergeAcademicYears,
+  normalizeAcademicYear,
   normalizeBranchList,
   normalizeBranchName,
   resolveAssignableBranch,
@@ -20,6 +23,11 @@ import {
 } from '../../../common/index.js';
 import { SafeUser } from '../../users/domain/entities/user.entity.js';
 import { Role } from '../../users/domain/enums/role.enum.js';
+import {
+  calculateStructureTotalFee,
+  calculateStudentFeeTotals,
+  computeFeeLedger,
+} from '../../students/domain/fee-calculation.utils.js';
 import {
   computeReminderSchedule,
   evaluateReminderState,
@@ -35,12 +43,6 @@ import {
   UpdateCourseDto,
   UpdateFeeStructureDto,
 } from '../presentation/dtos/college-course.dtos.js';
-import {
-  RecordAmigoFeePaymentDto,
-  RecordCollegeFeePaymentDto,
-  SetAmigoFeeStructureDto,
-  SetCollegeFeeStructureDto,
-} from '../presentation/dtos/fee-management.dtos.js';
 import {
   AddAgentCommissionDto,
   ApproveExpenseDto,
@@ -160,6 +162,7 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       include: {
         feeStructures: {
           include: { course: true },
+          orderBy: [{ academicYear: 'desc' }, { createdAt: 'desc' }],
         },
       },
     });
@@ -186,10 +189,39 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
   }
 
   async updateCollege(id: string, dto: UpdateCollegeDto) {
-    await this.getCollegeById(id);
-    return this.prisma.college.update({
-      where: { id },
-      data: dto,
+    const existing = await this.getCollegeById(id);
+    const trimmedName = dto.name?.trim();
+    const updateData = {
+      ...dto,
+      ...(trimmedName !== undefined ? { name: trimmedName } : {}),
+    };
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.college.update({
+        where: { id },
+        data: updateData,
+        include: {
+          feeStructures: {
+            include: { course: true },
+            orderBy: [{ academicYear: 'desc' }, { course: { name: 'asc' } }],
+          },
+          _count: { select: { feeStructures: true } },
+        },
+      });
+
+      if (trimmedName && trimmedName.toLowerCase() !== existing.name.trim().toLowerCase()) {
+        await tx.student.updateMany({
+          where: { collegePreferred: { equals: existing.name, mode: 'insensitive' } },
+          data: { collegePreferred: updated.name },
+        });
+      } else if (trimmedName && trimmedName !== existing.name) {
+        await tx.student.updateMany({
+          where: { collegePreferred: { equals: existing.name, mode: 'insensitive' } },
+          data: { collegePreferred: updated.name },
+        });
+      }
+
+      return updated;
     });
   }
 
@@ -215,12 +247,34 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  private resolveDurationMeta(durationYears?: number, durationLabel?: string) {
+    let years = Number(durationYears);
+    if (!Number.isFinite(years) || years < 1) {
+      const parsed = durationLabel ? Number.parseInt(durationLabel, 10) : NaN;
+      years = Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+    }
+    const clamped = Math.min(5, Math.max(1, Math.round(years)));
+    const label = `${clamped} ${clamped === 1 ? 'Year' : 'Years'}`;
+    return { durationYears: clamped, duration: label };
+  }
+
+  private normalizeYearlyFees(yearlyFees: number[] | undefined, durationYears: number) {
+    const normalized = Array.from({ length: durationYears }, (_, index) => {
+      const val = Number(yearlyFees?.[index] ?? 0);
+      return Number.isFinite(val) && val >= 0 ? val : 0;
+    });
+    const totalFee = normalized.reduce((sum, val) => sum + val, 0);
+    return { yearlyFees: normalized, totalFee };
+  }
+
   async createCourse(dto: CreateCourseDto) {
+    const { durationYears, duration } = this.resolveDurationMeta(dto.durationYears, dto.duration);
     return this.prisma.course.create({
       data: {
         name: dto.name,
         code: dto.code || dto.name.substring(0, 3).toUpperCase() + '-' + Math.floor(100 + Math.random() * 900),
-        duration: dto.duration || '3 Years',
+        duration,
+        durationYears,
         stream: dto.stream,
         level: dto.level,
         status: dto.status || 'ACTIVE',
@@ -229,9 +283,22 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
   }
 
   async updateCourse(id: string, dto: UpdateCourseDto) {
+    const shouldUpdateDuration = dto.durationYears !== undefined || dto.duration !== undefined;
+    const durationMeta = shouldUpdateDuration
+      ? this.resolveDurationMeta(dto.durationYears, dto.duration)
+      : null;
+
     return this.prisma.course.update({
       where: { id },
-      data: dto,
+      data: {
+        ...dto,
+        ...(durationMeta
+          ? {
+              durationYears: durationMeta.durationYears,
+              duration: durationMeta.duration,
+            }
+          : {}),
+      },
     });
   }
 
@@ -251,12 +318,38 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  async getAcademicYears(): Promise<string[]> {
+    const [leadYears, studentYears, feeStructureYears] = await Promise.all([
+      this.prisma.lead.findMany({
+        where: { academicYear: { not: null } },
+        distinct: ['academicYear'],
+        select: { academicYear: true },
+      }),
+      this.prisma.student.findMany({
+        where: { academicYear: { not: null } },
+        distinct: ['academicYear'],
+        select: { academicYear: true },
+      }),
+      this.prisma.collegeFeeStructure.findMany({
+        distinct: ['academicYear'],
+        select: { academicYear: true },
+      }),
+    ]);
+
+    return mergeAcademicYears(
+      getDynamicDefaultAcademicYears(),
+      leadYears.map((item) => item.academicYear),
+      studentYears.map((item) => item.academicYear),
+      feeStructureYears.map((item) => item.academicYear),
+    );
+  }
+
   async createBranch(dto: CreateBranchDto) {
     const normalizedName = normalizeBranchName(dto.name);
     const canonical = CANONICAL_BRANCHES.find((b) => b.name === normalizedName);
     if (!canonical) {
       throw new BadRequestException(
-        `Only the 5 configured CRM branches are supported: ${CANONICAL_BRANCHES.map((b) => b.name).join(', ')}`,
+        `Only the ${CANONICAL_BRANCHES.length} configured CRM branches are supported: ${CANONICAL_BRANCHES.map((b) => b.name).join(', ')}`,
       );
     }
     return this.prisma.branch.upsert({
@@ -327,6 +420,9 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       collegeId = college.id;
     }
 
+    const durationSource = dto.durationYears ?? (dto.yearlyFees?.length ? dto.yearlyFees.length : undefined);
+    const { durationYears, duration } = this.resolveDurationMeta(durationSource);
+
     let courseId = dto.courseId;
     if (!courseId && dto.courseName?.trim()) {
       const cleanCourse = dto.courseName.trim();
@@ -335,7 +431,11 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       });
       if (!course) {
         course = await this.prisma.course.create({
-          data: { name: cleanCourse },
+          data: {
+            name: cleanCourse,
+            duration,
+            durationYears,
+          },
         });
       }
       courseId = course.id;
@@ -345,46 +445,35 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Both College and Course are required. Please select or enter valid names.');
     }
 
-    const totalFee =
-      (dto.admissionFee || 0) +
-      (dto.tuitionFee || 0) +
-      (dto.universityFee || 0) +
-      (dto.eligibilityFee || 0) +
-      (dto.registrationFee || 0) +
-      (dto.examFee || 0) +
-      (dto.otherFee || 0);
+    const resolvedCourse = await this.prisma.course.findUnique({ where: { id: courseId } });
+    const effectiveDurationYears = dto.durationYears
+      ? durationYears
+      : resolvedCourse?.durationYears ?? durationYears;
 
-    return this.prisma.collegeFeeStructure.upsert({
+    const { yearlyFees, totalFee } = this.normalizeYearlyFees(dto.yearlyFees, effectiveDurationYears);
+    const academicYear = normalizeAcademicYear(dto.academicYear) || '2026-2027';
+
+    const saved = await this.prisma.collegeFeeStructure.upsert({
       where: {
         collegeId_courseId_academicYear: {
           collegeId,
           courseId,
-          academicYear: dto.academicYear,
+          academicYear,
         },
       },
       create: {
         collegeId,
         courseId,
-        academicYear: dto.academicYear,
-        admissionFee: dto.admissionFee || 0,
-        tuitionFee: dto.tuitionFee || 0,
-        universityFee: dto.universityFee || 0,
-        eligibilityFee: dto.eligibilityFee || 0,
-        registrationFee: dto.registrationFee || 0,
-        examFee: dto.examFee || 0,
-        otherFee: dto.otherFee || 0,
+        academicYear,
+        durationYears: effectiveDurationYears,
+        yearlyFees,
         totalFee,
         notes: dto.notes,
         createdById: userId,
       },
       update: {
-        admissionFee: dto.admissionFee,
-        tuitionFee: dto.tuitionFee,
-        universityFee: dto.universityFee,
-        eligibilityFee: dto.eligibilityFee,
-        registrationFee: dto.registrationFee,
-        examFee: dto.examFee,
-        otherFee: dto.otherFee,
+        durationYears: effectiveDurationYears,
+        yearlyFees,
         totalFee,
         notes: dto.notes,
       },
@@ -393,6 +482,9 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
         course: true,
       },
     });
+
+    await this.syncAssignedStudentsForFeeStructure(saved);
+    return saved;
   }
 
   async updateFeeStructure(id: string, dto: UpdateFeeStructureDto, userId?: string) {
@@ -415,6 +507,10 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       collegeId = college.id;
     }
 
+    const resolvedDuration = this.resolveDurationMeta(
+      dto.durationYears ?? existing.durationYears,
+    );
+
     let courseId = dto.courseId;
     if (!courseId && dto.courseName?.trim()) {
       const cleanCourse = dto.courseName.trim();
@@ -423,42 +519,31 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       });
       if (!course) {
         course = await this.prisma.course.create({
-          data: { name: cleanCourse },
+          data: {
+            name: cleanCourse,
+            duration: resolvedDuration.duration,
+            durationYears: resolvedDuration.durationYears,
+          },
         });
       }
       courseId = course.id;
     }
 
-    const admissionFee = dto.admissionFee !== undefined ? dto.admissionFee : existing.admissionFee;
-    const tuitionFee = dto.tuitionFee !== undefined ? dto.tuitionFee : existing.tuitionFee;
-    const universityFee = dto.universityFee !== undefined ? dto.universityFee : existing.universityFee;
-    const eligibilityFee = dto.eligibilityFee !== undefined ? dto.eligibilityFee : existing.eligibilityFee;
-    const registrationFee = dto.registrationFee !== undefined ? dto.registrationFee : existing.registrationFee;
-    const examFee = dto.examFee !== undefined ? dto.examFee : existing.examFee;
-    const otherFee = dto.otherFee !== undefined ? dto.otherFee : existing.otherFee;
+    const durationYears = resolvedDuration.durationYears;
+    const rawYearlyFees = dto.yearlyFees !== undefined ? dto.yearlyFees : existing.yearlyFees;
+    const { yearlyFees, totalFee } = this.normalizeYearlyFees(rawYearlyFees, durationYears);
+    const academicYear = dto.academicYear
+      ? normalizeAcademicYear(dto.academicYear) || existing.academicYear
+      : undefined;
 
-    const totalFee =
-      (admissionFee || 0) +
-      (tuitionFee || 0) +
-      (universityFee || 0) +
-      (eligibilityFee || 0) +
-      (registrationFee || 0) +
-      (examFee || 0) +
-      (otherFee || 0);
-
-    return this.prisma.collegeFeeStructure.update({
+    const updated = await this.prisma.collegeFeeStructure.update({
       where: { id },
       data: {
-        ...(dto.collegeId && { collegeId: dto.collegeId }),
-        ...(dto.courseId && { courseId: dto.courseId }),
-        ...(dto.academicYear && { academicYear: dto.academicYear }),
-        admissionFee,
-        tuitionFee,
-        universityFee,
-        eligibilityFee,
-        registrationFee,
-        examFee,
-        otherFee,
+        ...(collegeId && { collegeId }),
+        ...(courseId && { courseId }),
+        ...(academicYear && { academicYear }),
+        durationYears,
+        yearlyFees,
         totalFee,
         ...(dto.notes !== undefined && { notes: dto.notes }),
       },
@@ -467,6 +552,166 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
         course: true,
       },
     });
+
+    await this.syncAssignedStudentsForFeeStructure(updated);
+    return updated;
+  }
+
+  private async syncAssignedStudentsForFeeStructure(structure: {
+    college?: { name: string } | null;
+    course?: { name: string } | null;
+    academicYear: string;
+    yearlyFees: number[];
+    totalFee: number;
+  }) {
+    const collegeName = structure.college?.name?.trim();
+    const courseName = structure.course?.name?.trim();
+    if (!collegeName || !courseName) return;
+
+    const completeCourseFee = calculateStructureTotalFee(structure);
+    const matchingStudents = await this.prisma.student.findMany({
+      where: {
+        collegePreferred: { equals: collegeName, mode: 'insensitive' },
+        courseSelected: { equals: courseName, mode: 'insensitive' },
+        OR: [
+          { academicYear: structure.academicYear },
+          { academicYear: null },
+        ],
+      },
+      include: {
+        payments: {
+          where: { paymentStatus: 'PAID' },
+          select: { amount: true, paymentFrom: true, paymentTo: true, paymentStatus: true },
+        },
+      },
+    });
+
+    if (matchingStudents.length === 0) return;
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const st of matchingStudents) {
+        const discount = Math.max(0, Number(st.discountAmount || 0));
+        const nextTotalFee = Math.max(0, completeCourseFee - discount);
+        const { feePaid, feeBalance, feeStatus } = calculateStudentFeeTotals(
+          st.payments,
+          nextTotalFee,
+        );
+        await tx.student.update({
+          where: { id: st.id },
+          data: {
+            originalFee: completeCourseFee,
+            totalFee: nextTotalFee,
+            feePaid,
+            feeBalance,
+            feeStatus,
+          },
+        });
+      }
+    });
+  }
+
+  async getFeeLedger(
+    filters: {
+      branch?: string;
+      college?: string;
+      student?: string;
+      course?: string;
+      academicYear?: string;
+      paymentFrom?: string;
+      paymentTo?: string;
+      paymentStatus?: string;
+    },
+    user?: SafeUser,
+  ) {
+    const scopedBranches = resolveScopedBranchFilter(user, filters.branch);
+    const branchWhere = buildBranchPrismaWhere(scopedBranches, 'branch');
+
+    const studentWhere: any = {
+      ...branchWhere,
+      ...(user && user.role === Role.AGENT ? { assignedAgentId: user.id } : {}),
+    };
+
+    const [students, feeStructures] = await Promise.all([
+      this.prisma.student.findMany({
+        where: studentWhere,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          studentId: true,
+          name: true,
+          phone: true,
+          branch: true,
+          collegePreferred: true,
+          courseSelected: true,
+          academicYear: true,
+          originalFee: true,
+          discountAmount: true,
+          totalFee: true,
+          feePaid: true,
+          feeBalance: true,
+          feeStatus: true,
+          payments: {
+            orderBy: { paymentDate: 'desc' },
+            select: {
+              id: true,
+              amount: true,
+              paymentMethod: true,
+              paymentFrom: true,
+              paymentTo: true,
+              paymentReference: true,
+              paymentDate: true,
+              paymentStatus: true,
+              remarks: true,
+            },
+          },
+        },
+      }),
+      this.prisma.collegeFeeStructure.findMany({
+        include: { college: true, course: true },
+        orderBy: [{ academicYear: 'desc' }],
+      }),
+    ]);
+
+    return computeFeeLedger(students, feeStructures, {
+      college: filters.college,
+      student: filters.student,
+      course: filters.course,
+      academicYear: filters.academicYear
+        ? normalizeAcademicYear(filters.academicYear) || filters.academicYear
+        : undefined,
+      paymentFrom: filters.paymentFrom,
+      paymentTo: filters.paymentTo,
+      paymentStatus: filters.paymentStatus,
+    });
+  }
+
+  async getFeeTracking(
+    filters: {
+      branch?: string;
+      college?: string;
+      course?: string;
+      academicYear?: string;
+      student?: string;
+      paymentStatus?: string;
+    },
+    user?: SafeUser,
+  ) {
+    const ledger = await this.getFeeLedger(
+      {
+        branch: filters.branch,
+        college: filters.college,
+        course: filters.course,
+        academicYear: filters.academicYear,
+        student: filters.student,
+        paymentStatus: filters.paymentStatus,
+      },
+      user,
+    );
+
+    return {
+      records: ledger.records,
+      summary: ledger.summary,
+    };
   }
 
   async deleteFeeStructure(id: string) {
@@ -523,8 +768,6 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
             take: 3,
             include: { changedBy: { select: { id: true, name: true } } },
           },
-          amigoFee: true,
-          collegeFee: true,
         },
       }),
       this.prisma.student.count({ where }),
@@ -583,784 +826,6 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       });
 
       return updated;
-    });
-  }
-
-  // ==========================================================================
-  // 4. AMIGO FEE MANAGEMENT (Requirement 7.A - strictly separated)
-  // ==========================================================================
-
-  assertAmigoFeeAccess(user?: SafeUser) {
-    if (!user) throw new ForbiddenException('Authentication required');
-    if (user.role === Role.SUPER_ADMIN) return;
-    if (!user.canAccessAmigoFees) {
-      throw new ForbiddenException('Access denied: You do not have permission for AMIGO Fee Management');
-    }
-  }
-
-  async getAmigoFees(
-    query: {
-      search?: string;
-      status?: string;
-      branch?: string;
-      page?: number;
-      limit?: number;
-    },
-    user?: SafeUser,
-  ) {
-    this.assertAmigoFeeAccess(user);
-
-    const page = Number(query.page) || 1;
-    const limit = Number(query.limit) || 10;
-    const skip = (page - 1) * limit;
-
-    const scopedBranches = resolveScopedBranchFilter(user, query.branch);
-    const branchWhere = buildBranchPrismaWhere(scopedBranches, 'branch');
-
-    const where: any = {};
-    if (query.status) where.paymentStatus = query.status;
-    const studentFilter: any = { ...branchWhere };
-    if (query.search) {
-      studentFilter.OR = [
-        { name: { contains: query.search, mode: 'insensitive' } },
-        { phone: { contains: query.search, mode: 'insensitive' } },
-        { studentId: { contains: query.search, mode: 'insensitive' } },
-      ];
-    }
-    if (Object.keys(studentFilter).length > 0) {
-      where.student = studentFilter;
-    }
-
-    const [data, total] = await Promise.all([
-      this.prisma.amigoFee.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { updatedAt: 'desc' },
-        include: {
-          student: {
-            select: {
-              id: true,
-              name: true,
-              phone: true,
-              studentId: true,
-              courseSelected: true,
-              collegePreferred: true,
-              branch: true,
-            },
-          },
-          payments: {
-            orderBy: { paymentDate: 'desc' },
-          },
-        },
-      }),
-      this.prisma.amigoFee.count({ where }),
-    ]);
-
-    // Financial totals (branch-scoped)
-    const aggregates = await this.prisma.amigoFee.aggregate({
-      where: branchWhere ? { student: branchWhere } : undefined,
-      _sum: {
-        totalFee: true,
-        paidAmount: true,
-        pendingAmount: true,
-      },
-    });
-
-    return {
-      data,
-      totals: {
-        totalConsultancyFee: aggregates._sum.totalFee || 0,
-        totalCollected: aggregates._sum.paidAmount || 0,
-        totalPending: aggregates._sum.pendingAmount || 0,
-      },
-      meta: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      },
-    };
-  }
-
-  async getAmigoFeeByStudentId(studentId: string, user?: SafeUser) {
-    this.assertAmigoFeeAccess(user);
-
-    const fee = await this.prisma.amigoFee.findUnique({
-      where: { studentId },
-      include: {
-        student: true,
-        payments: {
-          orderBy: { paymentDate: 'desc' },
-        },
-      },
-    });
-
-    if (!fee) {
-      // Find student to verify existence
-      const student = await this.prisma.student.findUnique({ where: { id: studentId } });
-      if (!student) throw new NotFoundException('Student not found');
-      assertBranchRecordAccess(user, student.branch);
-      return {
-        studentId,
-        student,
-        consultancyFee: 0,
-        admissionServiceFee: 0,
-        otherServiceFee: 0,
-        totalFee: 0,
-        paidAmount: 0,
-        pendingAmount: 0,
-        paymentStatus: 'PENDING',
-        payments: [],
-      };
-    }
-
-    assertBranchRecordAccess(user, fee.student?.branch);
-    return fee;
-  }
-
-  async setAmigoFeeStructure(studentId: string, dto: SetAmigoFeeStructureDto, user?: SafeUser) {
-    this.assertAmigoFeeAccess(user);
-
-    const student = await this.prisma.student.findFirst({
-      where: {
-        OR: [{ id: studentId }, { studentId: studentId }],
-      },
-    });
-    if (!student) throw new NotFoundException('Student not found');
-    assertBranchRecordAccess(user, student.branch);
-    const resolvedStudentId = student.id;
-
-    const totalFee =
-      (dto.consultancyFee || 0) +
-      (dto.admissionServiceFee || 0) +
-      (dto.otherServiceFee || 0);
-
-    const existing = await this.prisma.amigoFee.findUnique({ where: { studentId: resolvedStudentId } });
-    const paidAmount = existing?.paidAmount || 0;
-    const pendingAmount = Math.max(0, totalFee - paidAmount);
-    const paymentStatus =
-      pendingAmount <= 0 && totalFee > 0
-        ? 'PAID'
-        : paidAmount > 0
-        ? 'PARTIALLY_PAID'
-        : 'PENDING';
-
-    return this.prisma.amigoFee.upsert({
-      where: { studentId: resolvedStudentId },
-      create: {
-        studentId: resolvedStudentId,
-        consultancyFee: dto.consultancyFee,
-        admissionServiceFee: dto.admissionServiceFee || 0,
-        otherServiceFee: dto.otherServiceFee || 0,
-        totalFee,
-        paidAmount: 0,
-        pendingAmount: totalFee,
-        dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
-        remarks: dto.remarks,
-        paymentStatus: 'PENDING',
-      },
-      update: {
-        consultancyFee: dto.consultancyFee,
-        admissionServiceFee: dto.admissionServiceFee || 0,
-        otherServiceFee: dto.otherServiceFee || 0,
-        totalFee,
-        pendingAmount,
-        paymentStatus,
-        dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
-        remarks: dto.remarks,
-      },
-      include: { student: true, payments: true },
-    });
-  }
-
-  async recordAmigoFeePayment(
-    studentId: string,
-    dto: RecordAmigoFeePaymentDto,
-    user?: SafeUser,
-  ) {
-    this.assertAmigoFeeAccess(user);
-
-    const student = await this.prisma.student.findUnique({
-      where: { id: studentId },
-      select: { id: true, branch: true },
-    });
-    if (!student) throw new NotFoundException('Student not found');
-    assertBranchRecordAccess(user, student.branch);
-
-    let amigoFee = await this.prisma.amigoFee.findUnique({ where: { studentId } });
-    if (!amigoFee) {
-      amigoFee = await this.prisma.amigoFee.create({
-        data: {
-          studentId,
-          consultancyFee: dto.amount,
-          totalFee: dto.amount,
-          paidAmount: 0,
-          pendingAmount: dto.amount,
-          paymentStatus: 'PENDING',
-        },
-      });
-    }
-
-    const receiptNumber = `AMIGO-REC-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
-
-    return this.prisma.$transaction(async (tx) => {
-      const payment = await tx.amigoFeePayment.create({
-        data: {
-          amigoFeeId: amigoFee!.id,
-          studentId,
-          amount: dto.amount,
-          paymentMethod: dto.paymentMethod as any,
-          paymentReference: dto.paymentReference,
-          paymentDate: dto.paymentDate ? new Date(dto.paymentDate) : new Date(),
-          receiptNumber,
-          receiptUrl: dto.receiptUrl?.trim() || null,
-          remarks: dto.remarks,
-          collectedById: user?.id,
-        },
-      });
-
-      const newPaidAmount = amigoFee!.paidAmount + dto.amount;
-      const newPendingAmount = Math.max(0, amigoFee!.totalFee - newPaidAmount);
-      const newStatus =
-        newPendingAmount <= 0
-          ? 'PAID'
-          : newPaidAmount > 0
-          ? 'PARTIALLY_PAID'
-          : 'PENDING';
-
-      const updatedFee = await tx.amigoFee.update({
-        where: { id: amigoFee!.id },
-        data: {
-          paidAmount: newPaidAmount,
-          pendingAmount: newPendingAmount,
-          paymentStatus: newStatus as any,
-        },
-        include: { payments: true, student: true },
-      });
-
-      await tx.studentActivity.create({
-        data: {
-          studentId,
-          action: 'AMIGO_FEE_PAYMENT_RECORDED',
-          description: `AMIGO consultancy fee payment of ₹${dto.amount} received (Receipt: ${receiptNumber})`,
-          performedById: user?.id,
-        },
-      });
-
-      return { payment, amigoFee: updatedFee };
-    });
-  }
-
-  async deleteAmigoFeePayment(paymentId: string, reason: string, user?: SafeUser) {
-    this.assertAmigoFeeAccess(user);
-    if (!reason || !reason.trim()) {
-      throw new BadRequestException('A reason is required to delete or reverse a payment');
-    }
-
-    const payment = await this.prisma.amigoFeePayment.findUnique({
-      where: { id: paymentId },
-      include: {
-        amigoFee: {
-          include: {
-            student: { select: { branch: true } },
-          },
-        },
-      },
-    });
-
-    if (!payment) {
-      throw new NotFoundException('AMIGO fee payment record not found');
-    }
-    assertBranchRecordAccess(user, payment.amigoFee?.student?.branch);
-
-    return this.prisma.$transaction(async (tx) => {
-      await tx.amigoFeePayment.delete({ where: { id: paymentId } });
-
-      const remainingPayments = await tx.amigoFeePayment.findMany({
-        where: { amigoFeeId: payment.amigoFeeId },
-      });
-
-      const newPaidAmount = remainingPayments.reduce((sum, p) => sum + p.amount, 0);
-      const newPendingAmount = Math.max(0, payment.amigoFee.totalFee - newPaidAmount);
-      const newStatus =
-        newPendingAmount <= 0 && payment.amigoFee.totalFee > 0
-          ? 'PAID'
-          : newPaidAmount > 0
-          ? 'PARTIALLY_PAID'
-          : 'PENDING';
-
-      const updatedFee = await tx.amigoFee.update({
-        where: { id: payment.amigoFeeId },
-        data: {
-          paidAmount: newPaidAmount,
-          pendingAmount: newPendingAmount,
-          paymentStatus: newStatus as any,
-        },
-        include: { payments: true, student: true },
-      });
-
-      await tx.studentActivity.create({
-        data: {
-          studentId: payment.studentId,
-          action: 'AMIGO_FEE_PAYMENT_DELETED',
-          description: `AMIGO fee payment of ₹${payment.amount} (Receipt: ${payment.receiptNumber}) deleted/reversed by ${user?.name || 'Admin'}. Reason: ${reason.trim()}`,
-          performedById: user?.id,
-        },
-      });
-
-      return { message: 'AMIGO fee payment successfully deleted and balance updated', amigoFee: updatedFee };
-    });
-  }
-
-  // ==========================================================================
-  // 5. COLLEGE FEE MANAGEMENT (Requirement 7.B - strictly separated)
-  // ==========================================================================
-
-  assertCollegeFeeAccess(user?: SafeUser) {
-    if (!user) throw new ForbiddenException('Authentication required');
-    if (user.role === Role.SUPER_ADMIN) return;
-    if (!user.canAccessCollegeFees) {
-      throw new ForbiddenException('Access denied: You do not have permission for College Fee Management');
-    }
-  }
-
-  async getCollegeFees(
-    query: {
-      search?: string;
-      collegeId?: string;
-      status?: string;
-      branch?: string;
-      page?: number;
-      limit?: number;
-    },
-    user?: SafeUser,
-  ) {
-    this.assertCollegeFeeAccess(user);
-
-    const page = Number(query.page) || 1;
-    const limit = Number(query.limit) || 10;
-    const skip = (page - 1) * limit;
-
-    const scopedBranches = resolveScopedBranchFilter(user, query.branch);
-    const branchWhere = buildBranchPrismaWhere(scopedBranches, 'branch');
-
-    const where: any = {};
-    if (query.collegeId) where.collegeId = query.collegeId;
-    if (query.status) where.paymentStatus = query.status;
-    const studentFilter: any = { ...branchWhere };
-    if (query.search) {
-      studentFilter.OR = [
-        { name: { contains: query.search, mode: 'insensitive' } },
-        { phone: { contains: query.search, mode: 'insensitive' } },
-        { studentId: { contains: query.search, mode: 'insensitive' } },
-      ];
-    }
-    if (Object.keys(studentFilter).length > 0) {
-      where.student = studentFilter;
-    }
-
-    const [data, total] = await Promise.all([
-      this.prisma.studentCollegeFee.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { updatedAt: 'desc' },
-        include: {
-          college: true,
-          student: {
-            select: {
-              id: true,
-              name: true,
-              phone: true,
-              studentId: true,
-              courseSelected: true,
-              collegePreferred: true,
-              academicYear: true,
-              branch: true,
-            },
-          },
-          payments: {
-            orderBy: { paymentDate: 'desc' },
-          },
-        },
-      }),
-      this.prisma.studentCollegeFee.count({ where }),
-    ]);
-
-    const aggregates = await this.prisma.studentCollegeFee.aggregate({
-      where: branchWhere ? { student: branchWhere } : undefined,
-      _sum: {
-        totalFee: true,
-        paidAmount: true,
-        pendingAmount: true,
-      },
-    });
-
-    return {
-      data,
-      totals: {
-        totalPayableToColleges: aggregates._sum.totalFee || 0,
-        totalCollectedForColleges: aggregates._sum.paidAmount || 0,
-        totalPendingCollegeFees: aggregates._sum.pendingAmount || 0,
-      },
-      meta: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      },
-    };
-  }
-
-  async getCollegeFeeByStudentId(studentId: string, user?: SafeUser) {
-    this.assertCollegeFeeAccess(user);
-
-    const fee = await this.prisma.studentCollegeFee.findUnique({
-      where: { studentId },
-      include: {
-        college: true,
-        student: true,
-        payments: {
-          orderBy: { paymentDate: 'desc' },
-        },
-      },
-    });
-
-    if (!fee) {
-      const student = await this.prisma.student.findUnique({ where: { id: studentId } });
-      if (!student) throw new NotFoundException('Student not found');
-      assertBranchRecordAccess(user, student.branch);
-      return {
-        studentId,
-        student,
-        admissionFee: 0,
-        tuitionFee: 0,
-        universityFee: 0,
-        eligibilityFee: 0,
-        registrationFee: 0,
-        examFee: 0,
-        otherFee: 0,
-        totalFee: 0,
-        paidAmount: 0,
-        pendingAmount: 0,
-        paymentStatus: 'PENDING',
-        payments: [],
-      };
-    }
-
-    assertBranchRecordAccess(user, fee.student?.branch);
-    return fee;
-  }
-
-  async setCollegeFeeStructure(studentId: string, dto: SetCollegeFeeStructureDto, user?: SafeUser) {
-    this.assertCollegeFeeAccess(user);
-
-    const student = await this.prisma.student.findFirst({
-      where: {
-        OR: [{ id: studentId }, { studentId: studentId }],
-      },
-    });
-    if (!student) throw new NotFoundException('Student not found');
-    assertBranchRecordAccess(user, student.branch);
-    const resolvedStudentId = student.id;
-
-    let selectedCollege: any = null;
-    if (dto.collegeId) {
-      selectedCollege = await this.prisma.college.findUnique({
-        where: { id: dto.collegeId },
-        include: { feeStructures: { include: { course: true } } },
-      });
-      if (!selectedCollege) {
-        throw new NotFoundException(`College with ID "${dto.collegeId}" not found`);
-      }
-    }
-
-    const admissionFee = Number(dto.admissionFee || 0);
-    const tuitionFee = Number(dto.tuitionFee || 0);
-    const universityFee = Number(dto.universityFee || 0);
-    const eligibilityFee = Number(dto.eligibilityFee || 0);
-    const registrationFee = Number(dto.registrationFee || 0);
-    const examFee = Number(dto.examFee || 0);
-    const otherFee = Number(dto.otherFee || 0);
-
-    if (
-      admissionFee < 0 ||
-      tuitionFee < 0 ||
-      universityFee < 0 ||
-      eligibilityFee < 0 ||
-      registrationFee < 0 ||
-      examFee < 0 ||
-      otherFee < 0
-    ) {
-      throw new BadRequestException('Fee amounts cannot be negative.');
-    }
-
-    const totalFee =
-      admissionFee +
-      tuitionFee +
-      universityFee +
-      eligibilityFee +
-      registrationFee +
-      examFee +
-      otherFee;
-
-    const resolvedCourseName = dto.courseName || student.courseSelected || undefined;
-    const resolvedAcademicYear = dto.academicYear || student.academicYear || undefined;
-
-    // Check if an adjustment was made relative to the college's configured fee structure
-    let matchingStructure: any = null;
-    if (selectedCollege?.feeStructures?.length) {
-      matchingStructure =
-        selectedCollege.feeStructures.find(
-          (fs: any) =>
-            (!resolvedCourseName ||
-              fs.course?.name?.toLowerCase() === resolvedCourseName.toLowerCase()) &&
-            (!resolvedAcademicYear || fs.academicYear === resolvedAcademicYear),
-        ) ||
-        selectedCollege.feeStructures.find(
-          (fs: any) =>
-            resolvedCourseName &&
-            fs.course?.name?.toLowerCase() === resolvedCourseName.toLowerCase(),
-        ) ||
-        selectedCollege.feeStructures[0];
-    }
-
-    const isAdjusted =
-      matchingStructure && Math.abs(matchingStructure.totalFee - totalFee) > 0.01;
-    if (isAdjusted && !dto.adjustmentReason?.trim() && !dto.remarks?.trim()) {
-      throw new BadRequestException(
-        'Please provide a reason in remarks/adjustmentReason when overriding the configured college fee structure.',
-      );
-    }
-
-    const existing = await this.prisma.studentCollegeFee.findUnique({
-      where: { studentId: resolvedStudentId },
-    });
-    const paidAmount = existing?.paidAmount || 0;
-    const pendingAmount = Math.max(0, totalFee - paidAmount);
-    const paymentStatus =
-      pendingAmount <= 0 && totalFee > 0
-        ? 'PAID'
-        : paidAmount > 0
-        ? 'PARTIALLY_PAID'
-        : 'PENDING';
-
-    const combinedRemarks = dto.adjustmentReason?.trim()
-      ? dto.remarks?.trim()
-        ? `${dto.remarks.trim()} | Adjustment: ${dto.adjustmentReason.trim()}`
-        : `Adjustment: ${dto.adjustmentReason.trim()}`
-      : dto.remarks?.trim() || undefined;
-
-    return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.studentCollegeFee.upsert({
-        where: { studentId: resolvedStudentId },
-        create: {
-          studentId: resolvedStudentId,
-          collegeId: dto.collegeId || null,
-          courseName: resolvedCourseName,
-          academicYear: resolvedAcademicYear,
-          admissionFee,
-          tuitionFee,
-          universityFee,
-          eligibilityFee,
-          registrationFee,
-          examFee,
-          otherFee,
-          totalFee,
-          paidAmount: 0,
-          pendingAmount: totalFee,
-          dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
-          remarks: combinedRemarks,
-          paymentStatus: 'PENDING',
-        },
-        update: {
-          collegeId: dto.collegeId || null,
-          courseName: resolvedCourseName,
-          academicYear: resolvedAcademicYear,
-          admissionFee,
-          tuitionFee,
-          universityFee,
-          eligibilityFee,
-          registrationFee,
-          examFee,
-          otherFee,
-          totalFee,
-          pendingAmount,
-          paymentStatus: paymentStatus as any,
-          dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
-          remarks: combinedRemarks,
-        },
-        include: { college: true, student: true, payments: true },
-      });
-
-      if (selectedCollege && (!student.collegePreferred || student.collegePreferred !== selectedCollege.name)) {
-        await tx.student.update({
-          where: { id: resolvedStudentId },
-          data: { collegePreferred: selectedCollege.name },
-        });
-      }
-
-      await tx.studentActivity.create({
-        data: {
-          studentId: resolvedStudentId,
-          action: existing ? 'COLLEGE_FEE_UPDATED' : 'COLLEGE_FEE_CONFIGURED',
-          description: `${
-            selectedCollege ? `College "${selectedCollege.name}" ` : ''
-          }fee set to ₹${totalFee.toLocaleString('en-IN')}${
-            isAdjusted
-              ? ` (Adjusted from standard ₹${matchingStructure.totalFee.toLocaleString('en-IN')}. Reason: ${
-                  dto.adjustmentReason || dto.remarks
-                })`
-              : matchingStructure
-              ? ' (Auto-applied from College Fee Structure)'
-              : ''
-          }`,
-          performedById: user?.id,
-        },
-      });
-
-      return updated;
-    });
-  }
-
-  async recordCollegeFeePayment(
-    studentId: string,
-    dto: RecordCollegeFeePaymentDto,
-    user?: SafeUser,
-  ) {
-    this.assertCollegeFeeAccess(user);
-
-    const student = await this.prisma.student.findUnique({
-      where: { id: studentId },
-      select: { id: true, branch: true },
-    });
-    if (!student) throw new NotFoundException('Student not found');
-    assertBranchRecordAccess(user, student.branch);
-
-    let fee = await this.prisma.studentCollegeFee.findUnique({ where: { studentId } });
-    if (!fee) {
-      fee = await this.prisma.studentCollegeFee.create({
-        data: {
-          studentId,
-          tuitionFee: dto.amount,
-          totalFee: dto.amount,
-          paidAmount: 0,
-          pendingAmount: dto.amount,
-          paymentStatus: 'PENDING',
-        },
-      });
-    }
-
-    const receiptNumber = `COLLEGE-REC-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
-
-    return this.prisma.$transaction(async (tx) => {
-      const payment = await tx.collegeFeePayment.create({
-        data: {
-          studentCollegeFeeId: fee!.id,
-          studentId,
-          feeType: dto.feeType || 'TUITION',
-          amount: dto.amount,
-          paymentMethod: dto.paymentMethod as any,
-          paymentReference: dto.paymentReference,
-          paymentDate: dto.paymentDate ? new Date(dto.paymentDate) : new Date(),
-          receiptNumber,
-          receiptUrl: dto.receiptUrl?.trim() || null,
-          notes: dto.notes,
-          recordedById: user?.id,
-        },
-      });
-
-      const newPaidAmount = fee!.paidAmount + dto.amount;
-      const newPendingAmount = Math.max(0, fee!.totalFee - newPaidAmount);
-      const newStatus =
-        newPendingAmount <= 0
-          ? 'PAID'
-          : newPaidAmount > 0
-          ? 'PARTIALLY_PAID'
-          : 'PENDING';
-
-      const updatedFee = await tx.studentCollegeFee.update({
-        where: { id: fee!.id },
-        data: {
-          paidAmount: newPaidAmount,
-          pendingAmount: newPendingAmount,
-          paymentStatus: newStatus as any,
-        },
-        include: { payments: true, student: true, college: true },
-      });
-
-      await tx.studentActivity.create({
-        data: {
-          studentId,
-          action: 'COLLEGE_FEE_PAYMENT_RECORDED',
-          description: `College fee (${dto.feeType}) payment of ₹${dto.amount} recorded (Receipt: ${receiptNumber})`,
-          performedById: user?.id,
-        },
-      });
-
-      return { payment, collegeFee: updatedFee };
-    });
-  }
-
-  async deleteCollegeFeePayment(paymentId: string, reason: string, user?: SafeUser) {
-    this.assertCollegeFeeAccess(user);
-    if (!reason || !reason.trim()) {
-      throw new BadRequestException('A reason is required to delete or reverse a payment');
-    }
-
-    const payment = await this.prisma.collegeFeePayment.findUnique({
-      where: { id: paymentId },
-      include: {
-        studentCollegeFee: {
-          include: {
-            student: { select: { branch: true } },
-          },
-        },
-      },
-    });
-
-    if (!payment) {
-      throw new NotFoundException('College fee payment record not found');
-    }
-    assertBranchRecordAccess(user, payment.studentCollegeFee?.student?.branch);
-
-    return this.prisma.$transaction(async (tx) => {
-      await tx.collegeFeePayment.delete({ where: { id: paymentId } });
-
-      const remainingPayments = await tx.collegeFeePayment.findMany({
-        where: { studentCollegeFeeId: payment.studentCollegeFeeId },
-      });
-
-      const newPaidAmount = remainingPayments.reduce((sum, p) => sum + p.amount, 0);
-      const newPendingAmount = Math.max(0, payment.studentCollegeFee.totalFee - newPaidAmount);
-      const newStatus =
-        newPendingAmount <= 0 && payment.studentCollegeFee.totalFee > 0
-          ? 'PAID'
-          : newPaidAmount > 0
-          ? 'PARTIALLY_PAID'
-          : 'PENDING';
-
-      const updatedFee = await tx.studentCollegeFee.update({
-        where: { id: payment.studentCollegeFeeId },
-        data: {
-          paidAmount: newPaidAmount,
-          pendingAmount: newPendingAmount,
-          paymentStatus: newStatus as any,
-        },
-        include: { payments: true, student: true, college: true },
-      });
-
-      await tx.studentActivity.create({
-        data: {
-          studentId: payment.studentId,
-          action: 'COLLEGE_FEE_PAYMENT_DELETED',
-          description: `College fee (${payment.feeType}) payment of ₹${payment.amount} (Receipt: ${payment.receiptNumber}) deleted/reversed by ${user?.name || 'Admin'}. Reason: ${reason.trim()}`,
-          performedById: user?.id,
-        },
-      });
-
-      return { message: 'College fee payment successfully deleted and balance updated', collegeFee: updatedFee };
     });
   }
 
@@ -3237,8 +2702,6 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       notificationsUpcoming,
       counsellors,
       branches,
-      amigoFeeAggs,
-      collegeFeeAggs,
     ] = await Promise.all([
       this.prisma.lead.count({ where: leadWhere }),
       this.prisma.lead.count({
@@ -3372,14 +2835,6 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
         },
         orderBy: { name: 'asc' },
       }),
-      this.prisma.amigoFee.aggregate({
-        where: Object.keys(studentScopeWhere).length > 0 ? { student: studentScopeWhere } : undefined,
-        _sum: { totalFee: true, paidAmount: true, pendingAmount: true },
-      }),
-      this.prisma.studentCollegeFee.aggregate({
-        where: Object.keys(studentScopeWhere).length > 0 ? { student: studentScopeWhere } : undefined,
-        _sum: { totalFee: true, paidAmount: true, pendingAmount: true },
-      }),
     ]);
 
     // Build normalized status map
@@ -3414,11 +2869,6 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       };
     });
 
-    // Can user view AMIGO Fees?
-    const canSeeAmigoFees = user?.role === Role.SUPER_ADMIN || user?.canAccessAmigoFees;
-    // Can user view College Fees?
-    const canSeeCollegeFees = user?.role === Role.SUPER_ADMIN || user?.canAccessCollegeFees;
-
     return {
       overview: {
         totalEnquiries,
@@ -3437,22 +2887,6 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       sourcesBreakdown,
       reminders: pendingReminders,
       studentsPendingDocs,
-      fees: {
-        amigo: canSeeAmigoFees
-          ? {
-              totalFee: amigoFeeAggs._sum.totalFee || 0,
-              paidAmount: amigoFeeAggs._sum.paidAmount || 0,
-              pendingAmount: amigoFeeAggs._sum.pendingAmount || 0,
-            }
-          : null,
-        college: canSeeCollegeFees
-          ? {
-              totalFee: collegeFeeAggs._sum.totalFee || 0,
-              paidAmount: collegeFeeAggs._sum.paidAmount || 0,
-              pendingAmount: collegeFeeAggs._sum.pendingAmount || 0,
-            }
-          : null,
-      },
       notifications: notificationsUpcoming,
       counsellorPerformance,
       branches,
@@ -3523,8 +2957,6 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       expensesByCategory,
       leadsList,
       studentsList,
-      amigoPayments,
-      collegePayments,
       counsellorsList,
       branches,
     ] = await Promise.all([
@@ -3577,27 +3009,6 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
         },
         orderBy: { createdAt: 'asc' },
       }),
-      this.prisma.amigoFeePayment.findMany({
-        where: Object.keys(studentScopeWhere).length > 0 ? { amigoFee: { student: studentScopeWhere } } : undefined,
-        select: {
-          id: true,
-          amount: true,
-          paymentDate: true,
-        },
-        orderBy: { paymentDate: 'asc' },
-      }),
-      this.prisma.collegeFeePayment.findMany({
-        where:
-          Object.keys(studentScopeWhere).length > 0
-            ? { studentCollegeFee: { student: studentScopeWhere } }
-            : undefined,
-        select: {
-          id: true,
-          amount: true,
-          paymentDate: true,
-        },
-        orderBy: { paymentDate: 'asc' },
-      }),
       this.prisma.user.findMany({
         where: {
           role: { in: ['ADMIN', 'MANAGER', 'STAFF'] },
@@ -3630,8 +3041,6 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       converted: number;
       admissions: number;
       confirmed: number;
-      amigoCollected: number;
-      collegeCollected: number;
     }>();
 
     // Generate recent 6 months baseline so charts always display continuous axis
@@ -3647,8 +3056,6 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
         converted: 0,
         admissions: 0,
         confirmed: 0,
-        amigoCollected: 0,
-        collegeCollected: 0,
       });
     }
 
@@ -3663,8 +3070,6 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
           converted: 0,
           admissions: 0,
           confirmed: 0,
-          amigoCollected: 0,
-          collegeCollected: 0,
         });
       }
       const entry = trendMap.get(key)!;
@@ -3686,30 +3091,12 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
           converted: 0,
           admissions: 0,
           confirmed: 0,
-          amigoCollected: 0,
-          collegeCollected: 0,
         });
       }
       const entry = trendMap.get(key)!;
       entry.admissions += 1;
       if (st.admissionStatus === 'ADMISSION_CONFIRMED' || st.admissionStatus === 'ADMISSION_COMPLETED') {
         entry.confirmed += 1;
-      }
-    });
-
-    amigoPayments.forEach((p) => {
-      const d = new Date(p.paymentDate);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      if (trendMap.has(key)) {
-        trendMap.get(key)!.amigoCollected += Number(p.amount) || 0;
-      }
-    });
-
-    collegePayments.forEach((p) => {
-      const d = new Date(p.paymentDate);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      if (trendMap.has(key)) {
-        trendMap.get(key)!.collegeCollected += Number(p.amount) || 0;
       }
     });
 
@@ -3760,43 +3147,12 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       };
     }).sort((a, b) => b.converted - a.converted);
 
-    // Fee Summaries
-    const canSeeAmigo = user?.role === Role.SUPER_ADMIN || user?.canAccessAmigoFees;
-    const canSeeCollege = user?.role === Role.SUPER_ADMIN || user?.canAccessCollegeFees;
-
-    let amigoFeeSummary = null;
-    let collegeFeeSummary = null;
+    // Discount Summary
+    const canSeeDiscounts =
+      user?.role === Role.SUPER_ADMIN || user?.role === Role.ADMIN || user?.role === Role.MANAGER;
     let discountSummary = null;
 
-    if (canSeeAmigo) {
-      const agg = await this.prisma.amigoFee.aggregate({
-        where: Object.keys(studentScopeWhere).length > 0 ? { student: studentScopeWhere } : undefined,
-        _sum: { totalFee: true, paidAmount: true, pendingAmount: true },
-        _count: { id: true },
-      });
-      amigoFeeSummary = {
-        totalRecords: agg._count.id,
-        totalExpected: agg._sum.totalFee || 0,
-        totalCollected: agg._sum.paidAmount || 0,
-        totalPending: agg._sum.pendingAmount || 0,
-      };
-    }
-
-    if (canSeeCollege) {
-      const agg = await this.prisma.studentCollegeFee.aggregate({
-        where: Object.keys(studentScopeWhere).length > 0 ? { student: studentScopeWhere } : undefined,
-        _sum: { totalFee: true, paidAmount: true, pendingAmount: true },
-        _count: { id: true },
-      });
-      collegeFeeSummary = {
-        totalRecords: agg._count.id,
-        totalExpected: agg._sum.totalFee || 0,
-        totalCollected: agg._sum.paidAmount || 0,
-        totalPending: agg._sum.pendingAmount || 0,
-      };
-    }
-
-    if (canSeeAmigo || canSeeCollege) {
+    if (canSeeDiscounts) {
       const [studentFeeAgg, discountedCount] = await Promise.all([
         this.prisma.student.aggregate({
           where: { ...studentScopeWhere, admissionStatus: { not: 'CANCELLED' } },
@@ -3892,8 +3248,6 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       counsellorPerformance,
       couriers: couriersByStatus,
       expenses: expensesByCategory,
-      amigoFeeSummary,
-      collegeFeeSummary,
       discountSummary,
       paymentDirectionSummary,
       branches,

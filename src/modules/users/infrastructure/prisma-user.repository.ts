@@ -19,8 +19,6 @@ interface PrismaUserRecord {
   role: string;
   status: string;
   allowedSectors?: string[];
-  canAccessAmigoFees?: boolean;
-  canAccessCollegeFees?: boolean;
   canAccessGroupChat?: boolean;
   allowedBranches?: string[];
   menuPermissions?: Record<string, boolean> | null;
@@ -42,8 +40,6 @@ export class PrismaUserRepository implements IUserRepository {
       role: raw.role as Role,
       status: raw.status as UserStatus,
       allowedSectors: (raw.allowedSectors as string[]) || ['EDUCATION'],
-      canAccessAmigoFees: !!raw.canAccessAmigoFees,
-      canAccessCollegeFees: !!raw.canAccessCollegeFees,
       canAccessGroupChat: !!raw.canAccessGroupChat,
       allowedBranches: (raw.allowedBranches as string[]) || [],
       menuPermissions: (raw.menuPermissions as Record<string, boolean>) || null,
@@ -62,8 +58,6 @@ export class PrismaUserRepository implements IUserRepository {
         role: data.role ?? Role.STAFF,
         status: data.status ?? UserStatus.ACTIVE,
         allowedSectors: (data.allowedSectors as any) ?? ['EDUCATION'],
-        canAccessAmigoFees: data.canAccessAmigoFees ?? false,
-        canAccessCollegeFees: data.canAccessCollegeFees ?? false,
         canAccessGroupChat: data.canAccessGroupChat ?? false,
         allowedBranches: data.allowedBranches ?? [],
         menuPermissions: (data.menuPermissions as any) ?? undefined,
@@ -140,8 +134,6 @@ export class PrismaUserRepository implements IUserRepository {
         ...(data.phone !== undefined ? { phone: data.phone } : {}),
         ...(data.role !== undefined ? { role: data.role } : {}),
         ...(data.allowedSectors !== undefined ? { allowedSectors: data.allowedSectors as any } : {}),
-        ...(data.canAccessAmigoFees !== undefined ? { canAccessAmigoFees: data.canAccessAmigoFees } : {}),
-        ...(data.canAccessCollegeFees !== undefined ? { canAccessCollegeFees: data.canAccessCollegeFees } : {}),
         ...(data.canAccessGroupChat !== undefined ? { canAccessGroupChat: data.canAccessGroupChat } : {}),
         ...(data.allowedBranches !== undefined ? { allowedBranches: data.allowedBranches } : {}),
         ...(data.menuPermissions !== undefined ? { menuPermissions: data.menuPermissions as any } : {}),
@@ -156,8 +148,6 @@ export class PrismaUserRepository implements IUserRepository {
     data: {
       role?: Role;
       allowedSectors?: string[];
-      canAccessAmigoFees?: boolean;
-      canAccessCollegeFees?: boolean;
       canAccessGroupChat?: boolean;
       allowedBranches?: string[];
       menuPermissions?: Record<string, boolean> | null;
@@ -168,8 +158,6 @@ export class PrismaUserRepository implements IUserRepository {
       data: {
         ...(data.role !== undefined ? { role: data.role } : {}),
         ...(data.allowedSectors !== undefined ? { allowedSectors: data.allowedSectors as any } : {}),
-        ...(data.canAccessAmigoFees !== undefined ? { canAccessAmigoFees: data.canAccessAmigoFees } : {}),
-        ...(data.canAccessCollegeFees !== undefined ? { canAccessCollegeFees: data.canAccessCollegeFees } : {}),
         ...(data.canAccessGroupChat !== undefined ? { canAccessGroupChat: data.canAccessGroupChat } : {}),
         ...(data.allowedBranches !== undefined ? { allowedBranches: data.allowedBranches } : {}),
         ...(data.menuPermissions !== undefined ? { menuPermissions: data.menuPermissions as any } : {}),

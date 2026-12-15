@@ -1,4 +1,14 @@
-import { IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from 'class-validator';
 
 export class CreateCollegeDto {
   @IsNotEmpty()
@@ -106,6 +116,12 @@ export class CreateCourseDto {
   duration?: string;
 
   @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  durationYears?: number;
+
+  @IsOptional()
   @IsString()
   stream?: string;
 
@@ -130,6 +146,12 @@ export class UpdateCourseDto {
   @IsOptional()
   @IsString()
   duration?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  durationYears?: number;
 
   @IsOptional()
   @IsString()
@@ -187,37 +209,21 @@ export class CreateFeeStructureDto {
   @IsString()
   courseName?: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  academicYear: string;
+  academicYear?: string;
 
   @IsOptional()
-  @IsNumber()
-  admissionFee?: number;
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  durationYears?: number;
 
   @IsOptional()
-  @IsNumber()
-  tuitionFee?: number;
-
-  @IsOptional()
-  @IsNumber()
-  universityFee?: number;
-
-  @IsOptional()
-  @IsNumber()
-  eligibilityFee?: number;
-
-  @IsOptional()
-  @IsNumber()
-  registrationFee?: number;
-
-  @IsOptional()
-  @IsNumber()
-  examFee?: number;
-
-  @IsOptional()
-  @IsNumber()
-  otherFee?: number;
+  @IsArray()
+  @IsNumber({}, { each: true })
+  @Min(0, { each: true })
+  yearlyFees?: number[];
 
   @IsOptional()
   @IsString()
@@ -246,32 +252,16 @@ export class UpdateFeeStructureDto {
   academicYear?: string;
 
   @IsOptional()
-  @IsNumber()
-  admissionFee?: number;
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  durationYears?: number;
 
   @IsOptional()
-  @IsNumber()
-  tuitionFee?: number;
-
-  @IsOptional()
-  @IsNumber()
-  universityFee?: number;
-
-  @IsOptional()
-  @IsNumber()
-  eligibilityFee?: number;
-
-  @IsOptional()
-  @IsNumber()
-  registrationFee?: number;
-
-  @IsOptional()
-  @IsNumber()
-  examFee?: number;
-
-  @IsOptional()
-  @IsNumber()
-  otherFee?: number;
+  @IsArray()
+  @IsNumber({}, { each: true })
+  @Min(0, { each: true })
+  yearlyFees?: number[];
 
   @IsOptional()
   @IsString()

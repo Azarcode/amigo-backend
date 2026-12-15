@@ -28,13 +28,6 @@ import {
   UpdateFeeStructureDto,
 } from './dtos/college-course.dtos.js';
 import {
-  DeleteFeePaymentDto,
-  RecordAmigoFeePaymentDto,
-  RecordCollegeFeePaymentDto,
-  SetAmigoFeeStructureDto,
-  SetCollegeFeeStructureDto,
-} from './dtos/fee-management.dtos.js';
-import {
   AddAgentCommissionDto,
   ApproveExpenseDto,
   CreateAgentDto,
@@ -167,6 +160,11 @@ export class EducationController {
     return this.educationService.getBranches(user);
   }
 
+  @Get('academic-years')
+  getAcademicYears() {
+    return this.educationService.getAcademicYears();
+  }
+
   @Post('branches')
   @Roles(Role.SUPER_ADMIN, Role.ADMIN)
   @HttpCode(HttpStatus.CREATED)
@@ -191,6 +189,42 @@ export class EducationController {
     @Query('academicYear') academicYear?: string,
   ) {
     return this.educationService.getFeeStructures({ collegeId, courseId, academicYear });
+  }
+
+  @Get('fee-ledger')
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER, Role.STAFF, Role.AGENT)
+  getFeeLedger(
+    @Query('branch') branch?: string,
+    @Query('college') college?: string,
+    @Query('student') student?: string,
+    @Query('course') course?: string,
+    @Query('academicYear') academicYear?: string,
+    @Query('paymentFrom') paymentFrom?: string,
+    @Query('paymentTo') paymentTo?: string,
+    @Query('paymentStatus') paymentStatus?: string,
+    @CurrentUser() user?: SafeUser,
+  ) {
+    return this.educationService.getFeeLedger(
+      { branch, college, student, course, academicYear, paymentFrom, paymentTo, paymentStatus },
+      user,
+    );
+  }
+
+  @Get('fee-tracking')
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER, Role.STAFF, Role.AGENT)
+  getFeeTracking(
+    @Query('branch') branch?: string,
+    @Query('college') college?: string,
+    @Query('course') course?: string,
+    @Query('academicYear') academicYear?: string,
+    @Query('student') student?: string,
+    @Query('paymentStatus') paymentStatus?: string,
+    @CurrentUser() user?: SafeUser,
+  ) {
+    return this.educationService.getFeeTracking(
+      { branch, college, course, academicYear, student, paymentStatus },
+      user,
+    );
   }
 
   @Post('fee-structures')
@@ -259,120 +293,6 @@ export class EducationController {
     @CurrentUser() user: SafeUser,
   ) {
     return this.educationService.updateAdmissionStatus(id, status, remarks, user);
-  }
-
-  // ==========================================================================
-  // AMIGO FEE MANAGEMENT (Requirement 7.A - strictly separated)
-  // ==========================================================================
-
-  @Get('fees/amigo')
-  getAmigoFees(
-    @Query('search') search: string,
-    @Query('status') status: string,
-    @Query('branch') branch: string,
-    @Query('page') page: number,
-    @Query('limit') limit: number,
-    @CurrentUser() user: SafeUser,
-  ) {
-    return this.educationService.getAmigoFees({ search, status, branch, page, limit }, user);
-  }
-
-  @Get('fees/amigo/:studentId')
-  getAmigoFeeByStudentId(
-    @Param('studentId') studentId: string,
-    @CurrentUser() user: SafeUser,
-  ) {
-    return this.educationService.getAmigoFeeByStudentId(studentId, user);
-  }
-
-  @Post('fees/amigo/:studentId/structure')
-  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER)
-  setAmigoFeeStructure(
-    @Param('studentId') studentId: string,
-    @Body() dto: SetAmigoFeeStructureDto,
-    @CurrentUser() user: SafeUser,
-  ) {
-    return this.educationService.setAmigoFeeStructure(studentId, dto, user);
-  }
-
-  @Post('fees/amigo/:studentId/payments')
-  @HttpCode(HttpStatus.CREATED)
-  recordAmigoFeePayment(
-    @Param('studentId') studentId: string,
-    @Body() dto: RecordAmigoFeePaymentDto,
-    @CurrentUser() user: SafeUser,
-  ) {
-    return this.educationService.recordAmigoFeePayment(studentId, dto, user);
-  }
-
-  @Delete('fees/amigo/payments/:paymentId')
-  @Roles(Role.SUPER_ADMIN, Role.ADMIN)
-  @HttpCode(HttpStatus.OK)
-  deleteAmigoFeePayment(
-    @Param('paymentId') paymentId: string,
-    @Body() dto: DeleteFeePaymentDto,
-    @CurrentUser() user: SafeUser,
-  ) {
-    return this.educationService.deleteAmigoFeePayment(paymentId, dto.reason, user);
-  }
-
-  // ==========================================================================
-  // COLLEGE FEE MANAGEMENT (Requirement 7.B - strictly separated)
-  // ==========================================================================
-
-  @Get('fees/college')
-  getCollegeFees(
-    @Query('search') search: string,
-    @Query('collegeId') collegeId: string,
-    @Query('status') status: string,
-    @Query('branch') branch: string,
-    @Query('page') page: number,
-    @Query('limit') limit: number,
-    @CurrentUser() user: SafeUser,
-  ) {
-    return this.educationService.getCollegeFees(
-      { search, collegeId, status, branch, page, limit },
-      user,
-    );
-  }
-
-  @Get('fees/college/:studentId')
-  getCollegeFeeByStudentId(
-    @Param('studentId') studentId: string,
-    @CurrentUser() user: SafeUser,
-  ) {
-    return this.educationService.getCollegeFeeByStudentId(studentId, user);
-  }
-
-  @Post('fees/college/:studentId/structure')
-  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER)
-  setCollegeFeeStructure(
-    @Param('studentId') studentId: string,
-    @Body() dto: SetCollegeFeeStructureDto,
-    @CurrentUser() user: SafeUser,
-  ) {
-    return this.educationService.setCollegeFeeStructure(studentId, dto, user);
-  }
-
-  @Post('fees/college/:studentId/payments')
-  @HttpCode(HttpStatus.CREATED)
-  recordCollegeFeePayment(
-    @Param('studentId') studentId: string,
-    @Body() dto: RecordCollegeFeePaymentDto,
-    @CurrentUser() user: SafeUser,
-  ) {
-    return this.educationService.recordCollegeFeePayment(studentId, dto, user);
-  }
-
-  @Delete('fees/college/payments/:paymentId')
-  @Roles(Role.SUPER_ADMIN, Role.ADMIN)
-  @HttpCode(HttpStatus.OK)
-  deleteCollegeFeePayment(
-    @Param('paymentId') paymentId: string,
-    @Body() dto: DeleteFeePaymentDto,
-    @CurrentUser() user: SafeUser,
-  ) {
-    return this.educationService.deleteCollegeFeePayment(paymentId, dto.reason, user);
   }
 
   // ==========================================================================

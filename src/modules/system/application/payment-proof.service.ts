@@ -158,28 +158,13 @@ export class PaymentProofService {
     }
 
     if (!student) {
-      const [sp, ap, cp] = await Promise.all([
-        this.prisma.studentPayment.findFirst({
-          where: { receiptUrl: key },
-          select: { student: { select: { id: true, branch: true, assignedAgentId: true } } },
-        }),
-        this.prisma.amigoFeePayment.findFirst({
-          where: { receiptUrl: key },
-          select: { studentId: true },
-        }),
-        this.prisma.collegeFeePayment.findFirst({
-          where: { receiptUrl: key },
-          select: { studentId: true },
-        }),
-      ]);
+      const sp = await this.prisma.studentPayment.findFirst({
+        where: { receiptUrl: key },
+        select: { student: { select: { id: true, branch: true, assignedAgentId: true } } },
+      });
 
       if (sp?.student) {
         student = sp.student;
-      } else if (ap?.studentId || cp?.studentId) {
-        student = await this.prisma.student.findUnique({
-          where: { id: (ap?.studentId || cp?.studentId)! },
-          select: { id: true, branch: true, assignedAgentId: true },
-        });
       }
     }
 

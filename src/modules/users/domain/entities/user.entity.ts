@@ -10,8 +10,6 @@ export interface UserProps {
   role: Role;
   status: UserStatus;
   allowedSectors?: string[];
-  canAccessAmigoFees?: boolean;
-  canAccessCollegeFees?: boolean;
   canAccessGroupChat?: boolean;
   allowedBranches?: string[];
   menuPermissions?: Record<string, boolean> | null;
@@ -27,8 +25,6 @@ export interface SafeUser {
   role: Role;
   status: UserStatus;
   allowedSectors: string[];
-  canAccessAmigoFees: boolean;
-  canAccessCollegeFees: boolean;
   canAccessGroupChat: boolean;
   allowedBranches: string[];
   menuPermissions?: Record<string, boolean> | null;
@@ -45,8 +41,6 @@ export class User {
   readonly role: Role;
   readonly status: UserStatus;
   readonly allowedSectors: string[];
-  readonly canAccessAmigoFees: boolean;
-  readonly canAccessCollegeFees: boolean;
   readonly canAccessGroupChat: boolean;
   readonly allowedBranches: string[];
   readonly menuPermissions?: Record<string, boolean> | null;
@@ -62,8 +56,6 @@ export class User {
     this.role = props.role;
     this.status = props.status;
     this.allowedSectors = props.allowedSectors ?? ['EDUCATION'];
-    this.canAccessAmigoFees = props.canAccessAmigoFees ?? false;
-    this.canAccessCollegeFees = props.canAccessCollegeFees ?? false;
     this.canAccessGroupChat = props.canAccessGroupChat ?? false;
     this.allowedBranches = props.allowedBranches ?? [];
     this.menuPermissions = props.menuPermissions ?? null;
@@ -80,8 +72,6 @@ export class User {
       role: this.role,
       status: this.status,
       allowedSectors: this.allowedSectors,
-      canAccessAmigoFees: this.canAccessAmigoFees,
-      canAccessCollegeFees: this.canAccessCollegeFees,
       canAccessGroupChat: this.canAccessGroupChat,
       allowedBranches: this.allowedBranches,
       menuPermissions: this.menuPermissions,

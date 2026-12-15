@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { normalizeAcademicYear } from '../../../../common/utils/academic-year.util.js';
 import { resolveAssignableBranch } from '../../../../common/utils/branch-access.util.js';
 import { PrismaService } from '../../../../infrastructure/prisma/prisma.service.js';
 import { resolveOrCreateReferredAgent } from '../utils/agent-referral.util.js';
@@ -27,6 +28,7 @@ export interface CreateLeadInput {
   educationalQualification?: string;
   studyMode?: StudyMode;
   areaPreferred?: string;
+  academicYear?: string;
 
   // Job fields
   currentLocation?: string;
@@ -65,6 +67,7 @@ export class CreateLeadUseCase {
     const nextFollowUpDate = input.nextFollowUp ? new Date(input.nextFollowUp) : null;
 
     const assignedBranch = resolveAssignableBranch(currentUser, input.branch);
+    const academicYear = normalizeAcademicYear(input.academicYear);
     const source = input.source ?? LeadSource.OTHER;
 
     const resolvedReferral =
@@ -91,6 +94,7 @@ export class CreateLeadUseCase {
       educationalQualification: input.educationalQualification,
       studyMode: input.studyMode,
       areaPreferred: input.areaPreferred,
+      academicYear,
       currentLocation: input.currentLocation,
       jobPreference: input.jobPreference,
       preferredIndustry: input.preferredIndustry,

@@ -16,6 +16,7 @@ export const CANONICAL_BRANCHES: readonly CanonicalBranchDef[] = [
   { name: 'Perinthalmanna', code: 'PMN', city: 'Perinthalmanna' },
   { name: 'Changanassery', code: 'CGR', city: 'Changanassery' },
   { name: 'Perambra', code: 'PBR', city: 'Perambra' },
+  { name: 'Bangalore', code: 'BLR', city: 'Bangalore' },
 ] as const;
 
 export const CANONICAL_BRANCH_NAMES: readonly string[] = CANONICAL_BRANCHES.map(
@@ -33,6 +34,9 @@ const BRANCH_ALIASES: Record<string, string> = {
   perinthalmanna: 'Perinthalmanna',
   changanassery: 'Changanassery',
   perambra: 'Perambra',
+  bangalore: 'Bangalore',
+  bengaluru: 'Bangalore',
+  'bangalore branch': 'Bangalore',
 };
 
 export function normalizeBranchName(raw?: string | null): string | null {

@@ -66,6 +66,7 @@ export interface LeadProps {
   educationalQualification?: string | null;
   studyMode?: StudyMode | null;
   areaPreferred?: string | null;
+  academicYear?: string | null;
 
   // Job fields
   currentLocation?: string | null;
@@ -119,6 +120,7 @@ export class Lead {
   readonly educationalQualification?: string | null;
   readonly studyMode?: StudyMode | null;
   readonly areaPreferred?: string | null;
+  readonly academicYear?: string | null;
 
   // Jobs
   readonly currentLocation?: string | null;
@@ -170,6 +172,7 @@ export class Lead {
     this.educationalQualification = props.educationalQualification ?? null;
     this.studyMode = props.studyMode ?? null;
     this.areaPreferred = props.areaPreferred ?? null;
+    this.academicYear = props.academicYear ?? null;
 
     this.currentLocation = props.currentLocation ?? null;
     this.jobPreference = props.jobPreference ?? null;

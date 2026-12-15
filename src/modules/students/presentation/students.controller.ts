@@ -40,6 +40,7 @@ import { QueryStudentPaymentsDto } from './dtos/query-student-payments.dto.js';
 import { ReassignAgentDto } from './dtos/reassign-agent.dto.js';
 import { ReassignStudentAdminsDto } from './dtos/reassign-admins.dto.js';
 import { RecordPaymentDto } from './dtos/record-payment.dto.js';
+import { UpdatePaymentDto } from './dtos/update-payment.dto.js';
 import { UpdateStatusDto } from './dtos/update-status.dto.js';
 import { UpdateStudentDto } from './dtos/update-student.dto.js';
 
@@ -168,6 +169,17 @@ export class StudentsController {
     @CurrentUser() currentUser: SafeUser,
   ): Promise<StudentPayment> {
     return this.studentsService.recordPayment(id, dto, currentUser);
+  }
+
+  @Patch(':id/payments/:paymentId')
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER, Role.STAFF, Role.AGENT)
+  updatePayment(
+    @Param('id') studentId: string,
+    @Param('paymentId') paymentId: string,
+    @Body() dto: UpdatePaymentDto,
+    @CurrentUser() currentUser: SafeUser,
+  ): Promise<StudentPayment> {
+    return this.studentsService.updatePayment(studentId, paymentId, dto, currentUser);
   }
 
   @Delete(':id/payments/:paymentId')

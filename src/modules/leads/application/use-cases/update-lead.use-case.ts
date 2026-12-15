@@ -1,4 +1,5 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { normalizeAcademicYear } from '../../../../common/utils/academic-year.util.js';
 import {
   assertBranchRecordAccess,
   HEAD_OFFICE_BRANCH,
@@ -37,6 +38,7 @@ export interface UpdateLeadInput {
   educationalQualification?: string;
   studyMode?: StudyMode;
   areaPreferred?: string;
+  academicYear?: string;
 
   // Job fields
   currentLocation?: string;
@@ -164,6 +166,8 @@ export class UpdateLeadUseCase {
       educationalQualification: input.educationalQualification,
       studyMode: input.studyMode,
       areaPreferred: input.areaPreferred,
+      academicYear:
+        input.academicYear !== undefined ? normalizeAcademicYear(input.academicYear) : undefined,
       currentLocation: input.currentLocation,
       jobPreference: input.jobPreference,
       preferredIndustry: input.preferredIndustry,

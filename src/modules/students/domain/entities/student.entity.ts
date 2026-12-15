@@ -212,6 +212,7 @@ export interface StudentProps {
   admissionDate: Date;
   admissionStatus: AdmissionStatus;
   branch?: string | null;
+  academicYear?: string | null;
   assignedAgentId?: string | null;
   assignedAgent?: UserSummaryRef | null;
   referredByAgentId?: string | null;
@@ -267,6 +268,7 @@ export class Student {
   readonly admissionDate: Date;
   readonly admissionStatus: AdmissionStatus;
   readonly branch?: string | null;
+  readonly academicYear?: string | null;
   readonly assignedAgentId?: string | null;
   readonly assignedAgent?: UserSummaryRef | null;
   readonly referredByAgentId?: string | null;
@@ -319,6 +321,7 @@ export class Student {
     this.admissionDate = props.admissionDate;
     this.admissionStatus = props.admissionStatus;
     this.branch = props.branch ?? null;
+    this.academicYear = props.academicYear ?? null;
     this.assignedAgentId = props.assignedAgentId ?? null;
     this.assignedAgent = props.assignedAgent ?? null;
     this.referredByAgentId = props.referredByAgentId ?? null;

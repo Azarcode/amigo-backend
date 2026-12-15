@@ -14,6 +14,7 @@ import { ManageDocumentsUseCase } from './application/use-cases/manage-documents
 import { ReassignAgentUseCase } from './application/use-cases/reassign-agent.use-case.js';
 import { ReassignStudentAdminsUseCase } from './application/use-cases/reassign-student-admins.use-case.js';
 import { RecordPaymentUseCase } from './application/use-cases/record-payment.use-case.js';
+import { UpdatePaymentUseCase } from './application/use-cases/update-payment.use-case.js';
 import { UpdateStudentStatusUseCase } from './application/use-cases/update-student-status.use-case.js';
 import { UpdateStudentUseCase } from './application/use-cases/update-student.use-case.js';
 import { STUDENT_REPOSITORY } from './domain/repositories/student.repository.interface.js';
@@ -34,6 +35,7 @@ import { StudentsController } from './presentation/students.controller.js';
     UpdateStudentUseCase,
     ManageDocumentsUseCase,
     RecordPaymentUseCase,
+    UpdatePaymentUseCase,
     UpdateStudentStatusUseCase,
     ReassignAgentUseCase,
     ReassignStudentAdminsUseCase,

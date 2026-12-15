@@ -37,8 +37,6 @@ model User {
   role                  Role                      @default(STAFF)
   status                UserStatus                @default(ACTIVE)
   allowedSectors        Sector[]                  @default([EDUCATION])
-  canAccessAmigoFees    Boolean                   @default(false)
-  canAccessCollegeFees  Boolean                   @default(false)
   canAccessGroupChat    Boolean                   @default(false)
   allowedBranches       String[]                  @default([])
   menuPermissions       Json?
@@ -307,8 +305,6 @@ model Student {
   statusHistory            StudentStatusHistory[]
   activities               StudentActivity[]
   assignedAdmins           StudentAdminAssignment[]
-  amigoFee                 AmigoFee?
-  collegeFee               StudentCollegeFee?
   courierRecords           CourierRecord[]
   documentUploadLinks      DocumentUploadLink[]
   notifications            NotificationItem[]
@@ -901,23 +897,23 @@ model College {
   updatedAt     DateTime @updatedAt
 
   feeStructures CollegeFeeStructure[]
-  collegeFees   StudentCollegeFee[]
 
   @@index([name])
   @@map("colleges")
 }
 
 model Course {
-  id        String     @id @default(cuid())
-  name      String
-  code      String?    @unique
-  duration  String?
-  stream    String?
-  level     String?
-  studyMode StudyMode? @default(REGULAR)
-  status    String     @default("ACTIVE")
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  id            String     @id @default(cuid())
+  name          String
+  code          String?    @unique
+  duration      String?
+  durationYears Int        @default(1)
+  stream        String?
+  level         String?
+  studyMode     StudyMode? @default(REGULAR)
+  status        String     @default("ACTIVE")
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 
   feeStructures CollegeFeeStructure[]
 
@@ -926,128 +922,25 @@ model Course {
 }
 
 model CollegeFeeStructure {
-  id              String   @id @default(cuid())
-  collegeId       String
-  college         College  @relation(fields: [collegeId], references: [id], onDelete: Cascade)
-  courseId        String
-  course          Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  academicYear    String
-  admissionFee    Float    @default(0)
-  tuitionFee      Float    @default(0)
-  universityFee   Float    @default(0)
-  eligibilityFee  Float    @default(0)
-  registrationFee Float    @default(0)
-  examFee         Float    @default(0)
-  otherFee        Float    @default(0)
-  totalFee        Float    @default(0)
-  notes           String?
-  createdById     String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id            String   @id @default(cuid())
+  collegeId     String
+  college       College  @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  courseId      String
+  course        Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  academicYear  String   @default("2026-2027")
+  durationYears Int      @default(1)
+  yearlyFees    Float[]  @default([])
+  totalFee      Float    @default(0)
+  notes         String?
+  createdById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   @@unique([collegeId, courseId, academicYear])
   @@index([collegeId])
   @@index([courseId])
   @@index([academicYear])
   @@map("college_fee_structures")
-}
-
-model AmigoFee {
-  id                  String           @id @default(cuid())
-  studentId           String           @unique
-  student             Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  consultancyFee      Float            @default(0)
-  admissionServiceFee Float            @default(0)
-  otherServiceFee     Float            @default(0)
-  totalFee            Float            @default(0)
-  paidAmount          Float            @default(0)
-  pendingAmount       Float            @default(0)
-  dueDate             DateTime?
-  paymentStatus       PaymentStatus    @default(PENDING)
-  remarks             String?
-  createdAt           DateTime         @default(now())
-  updatedAt           DateTime         @updatedAt
-
-  payments            AmigoFeePayment[]
-
-  @@index([studentId])
-  @@index([paymentStatus])
-  @@map("amigo_fees")
-}
-
-model AmigoFeePayment {
-  id               String        @id @default(cuid())
-  amigoFeeId       String
-  amigoFee         AmigoFee      @relation(fields: [amigoFeeId], references: [id], onDelete: Cascade)
-  studentId        String
-  amount           Float
-  paymentMethod    PaymentMethod @default(CASH)
-  paymentReference String?
-  paymentDate      DateTime      @default(now())
-  receiptNumber    String        @unique
-  receiptUrl       String?
-  remarks          String?
-  collectedById    String?
-  createdAt        DateTime      @default(now())
-
-  @@index([amigoFeeId])
-  @@index([studentId])
-  @@index([paymentDate])
-  @@map("amigo_fee_payments")
-}
-
-model StudentCollegeFee {
-  id              String              @id @default(cuid())
-  studentId       String              @unique
-  student         Student             @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  collegeId       String?
-  college         College?            @relation(fields: [collegeId], references: [id], onDelete: SetNull)
-  courseName      String?
-  academicYear    String?
-  admissionFee    Float               @default(0)
-  tuitionFee      Float               @default(0)
-  universityFee   Float               @default(0)
-  eligibilityFee  Float               @default(0)
-  registrationFee Float               @default(0)
-  examFee         Float               @default(0)
-  otherFee        Float               @default(0)
-  totalFee        Float               @default(0)
-  paidAmount      Float               @default(0)
-  pendingAmount   Float               @default(0)
-  dueDate         DateTime?
-  paymentStatus   PaymentStatus       @default(PENDING)
-  remarks         String?
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
-
-  payments        CollegeFeePayment[]
-
-  @@index([studentId])
-  @@index([collegeId])
-  @@index([paymentStatus])
-  @@map("student_college_fees")
-}
-
-model CollegeFeePayment {
-  id                  String            @id @default(cuid())
-  studentCollegeFeeId String
-  studentCollegeFee   StudentCollegeFee @relation(fields: [studentCollegeFeeId], references: [id], onDelete: Cascade)
-  studentId           String
-  feeType             String            @default("TUITION")
-  amount              Float
-  paymentMethod       PaymentMethod     @default(BANK_TRANSFER)
-  paymentReference    String?
-  paymentDate         DateTime          @default(now())
-  receiptNumber       String            @unique
-  receiptUrl          String?
-  notes               String?
-  recordedById        String?
-  createdAt           DateTime          @default(now())
-
-  @@index([studentCollegeFeeId])
-  @@index([studentId])
-  @@index([paymentDate])
-  @@map("college_fee_payments")
 }
 
 model AgentPartner {
