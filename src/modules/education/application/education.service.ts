@@ -2189,6 +2189,7 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
         assignedStaffName: dto.assignedStaffName,
         branch,
         remarks: dto.remarks,
+        status: (dto.status as any) || 'WAITING',
         createdById: user?.id,
       },
     });

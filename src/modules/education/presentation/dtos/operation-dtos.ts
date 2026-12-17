@@ -368,6 +368,10 @@ export class CreateVisitorDto {
   @IsOptional()
   @IsString()
   remarks?: string;
+
+  @IsOptional()
+  @IsIn(['WAITING', 'IN_MEETING', 'COMPLETED', 'CANCELLED'])
+  status?: 'WAITING' | 'IN_MEETING' | 'COMPLETED' | 'CANCELLED';
 }
 
 export class UpdateVisitorStatusDto {
