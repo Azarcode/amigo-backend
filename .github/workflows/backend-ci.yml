@@ -90,9 +90,10 @@ jobs:
     steps:
       - name: Deploy backend container via SSH
         env:
-          EC2_HOST: ${{ secrets.EC2_HOST }}
-          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_HOST: ${{ secrets.EC2_HOST || vars.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER || vars.EC2_USER }}
           EC2_SSH_KEY_B64: ${{ secrets.EC2_SSH_KEY_B64 }}
+          EC2_SSH_KEY_RAW: ${{ secrets.EC2_SSH_KEY }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_ACTOR: ${{ github.actor }}
           GITHUB_REPOSITORY_NAME: ${{ github.repository }}
@@ -100,8 +101,34 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ -z "$EC2_HOST" ] || [ -z "$EC2_USER" ] || [ -z "$EC2_SSH_KEY_B64" ]; then
-            echo "ERROR: Missing EC2_HOST, EC2_USER, or EC2_SSH_KEY_B64 secret." >&2
+          EC2_HOST=$(printf '%s' "${EC2_HOST:-}" | tr -d '[:space:]' || true)
+          EC2_USER=$(printf '%s' "${EC2_USER:-}" | tr -d '[:space:]' || true)
+          EC2_SSH_KEY_B64_CLEAN=$(printf '%s' "${EC2_SSH_KEY_B64:-}" | tr -d '[:space:]' || true)
+          EC2_SSH_KEY_RAW_CLEAN=$(printf '%s' "${EC2_SSH_KEY_RAW:-}" | tr -d '\r' || true)
+
+          echo "=== Deploy Context Diagnostics ==="
+          echo "Repository : ${GITHUB_REPOSITORY_NAME}"
+          echo "Branch/Ref : ${GITHUB_REF_NAME:-unknown} (${GITHUB_REF:-unknown})"
+          echo "Event      : ${GITHUB_EVENT_NAME:-unknown}"
+          echo "Actor      : ${GHCR_ACTOR:-unknown}"
+          echo "Secret EC2_HOST        : $([ -n "$EC2_HOST" ] && echo 'AVAILABLE' || echo 'UNAVAILABLE')"
+          echo "Secret EC2_USER        : $([ -n "$EC2_USER" ] && echo 'AVAILABLE' || echo 'UNAVAILABLE')"
+          echo "Secret EC2_SSH_KEY_B64 : $([ -n "$EC2_SSH_KEY_B64_CLEAN" ] && echo 'AVAILABLE' || echo 'UNAVAILABLE')"
+          if [ -z "$EC2_SSH_KEY_B64_CLEAN" ] && [ -n "$EC2_SSH_KEY_RAW_CLEAN" ]; then
+            echo "Secret EC2_SSH_KEY     : AVAILABLE (using legacy PEM key fallback)"
+          fi
+          echo "Token  GHCR_TOKEN      : $([ -n "${GHCR_TOKEN:-}" ] && echo 'AVAILABLE' || echo 'UNAVAILABLE')"
+
+          MISSING_SECRETS=()
+          [ -z "$EC2_HOST" ] && MISSING_SECRETS+=("EC2_HOST")
+          [ -z "$EC2_USER" ] && MISSING_SECRETS+=("EC2_USER")
+          if [ -z "$EC2_SSH_KEY_B64_CLEAN" ] && [ -z "$EC2_SSH_KEY_RAW_CLEAN" ]; then
+            MISSING_SECRETS+=("EC2_SSH_KEY_B64")
+          fi
+
+          if [ "${#MISSING_SECRETS[@]}" -gt 0 ]; then
+            echo "ERROR: Missing required deployment secret(s): ${MISSING_SECRETS[*]}." >&2
+            echo "Verify the workflow is running on repository 'Azarcode/amigo-backend' (not a fork) and that these secrets exist in Repository Secrets (not only an unreferenced Environment)." >&2
             exit 1
           fi
 
@@ -111,7 +138,19 @@ jobs:
           KEY_FILE=$(mktemp)
           chmod 600 "$KEY_FILE"
           trap 'rm -f "$KEY_FILE"' EXIT
-          printf '%s' "$EC2_SSH_KEY_B64" | tr -d '[:space:]' | base64 -d > "$KEY_FILE"
+          if [ -n "$EC2_SSH_KEY_B64_CLEAN" ]; then
+            if ! printf '%s' "$EC2_SSH_KEY_B64_CLEAN" | base64 -d > "$KEY_FILE" 2>/dev/null; then
+              echo "ERROR: Failed to base64-decode EC2_SSH_KEY_B64 secret." >&2
+              exit 1
+            fi
+          else
+            printf '%s\n' "$EC2_SSH_KEY_RAW_CLEAN" > "$KEY_FILE"
+          fi
+
+          if [ ! -s "$KEY_FILE" ]; then
+            echo "ERROR: Decoded SSH private key file is empty." >&2
+            exit 1
+          fi
 
           REMOTE_CMD=$(cat <<'REMOTE_EOF'
           set -euo pipefail
