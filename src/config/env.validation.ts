@@ -25,7 +25,7 @@ export class EnvironmentVariables {
   DATABASE_URL: string;
 
   @IsString()
-  @IsNotEmpty({ message: 'JWT_SECRET is required and should not be empty' })
+  @IsNotEmpty({ message: 'JWT_SECRET is required and must not be empty' })
   JWT_SECRET: string;
 
   @IsString()
