@@ -4,6 +4,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { PaymentMethod } from '../../domain/enums/payment-method.enum.js';
@@ -27,6 +28,16 @@ export class UpdatePaymentDto {
   @IsOptional()
   @IsEnum(PaymentParty)
   paymentTo?: PaymentParty;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  paymentFromName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  paymentToName?: string;
 
   @IsOptional()
   @IsString()

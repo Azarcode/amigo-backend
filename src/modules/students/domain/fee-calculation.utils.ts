@@ -1,6 +1,11 @@
 import { PaymentParty } from './enums/payment-party.enum.js';
 import { PaymentStatus } from './enums/payment-status.enum.js';
 
+export interface AdditionalCostItem {
+  title: string;
+  price: number;
+}
+
 export interface FeeStructureLike {
   id?: string;
   collegeId?: string;
@@ -8,6 +13,7 @@ export interface FeeStructureLike {
   academicYear?: string | null;
   durationYears?: number | null;
   yearlyFees?: number[] | null;
+  additionalCosts?: unknown;
   totalFee?: number | null;
   college?: { id?: string; name?: string | null } | null;
   course?: { id?: string; name?: string | null } | null;
@@ -24,10 +30,30 @@ function normalizeLabel(value?: string | null): string {
   return (value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+export function normalizeAdditionalCosts(raw: unknown): AdditionalCostItem[] {
+  if (!Array.isArray(raw)) return [];
+  const normalized: AdditionalCostItem[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const title = String((item as Record<string, unknown>).title ?? '').trim();
+    const rawPrice = Number((item as Record<string, unknown>).price ?? 0);
+    const price = Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : 0;
+    if (!title && price === 0) continue;
+    normalized.push({ title: title || 'Additional Cost', price });
+  }
+  return normalized;
+}
+
 export function calculateStructureTotalFee(fs?: FeeStructureLike | null): number {
   if (!fs) return 0;
-  if (Array.isArray(fs.yearlyFees) && fs.yearlyFees.length > 0) {
-    return fs.yearlyFees.reduce((sum, val) => sum + Math.max(0, Number(val) || 0), 0);
+  const hasYearlyFees = Array.isArray(fs.yearlyFees) && fs.yearlyFees.length > 0;
+  const additionalCosts = normalizeAdditionalCosts(fs.additionalCosts);
+  if (hasYearlyFees || additionalCosts.length > 0) {
+    const yearlySum = hasYearlyFees
+      ? fs.yearlyFees!.reduce((sum, val) => sum + Math.max(0, Number(val) || 0), 0)
+      : 0;
+    const additionalSum = additionalCosts.reduce((sum, item) => sum + item.price, 0);
+    return yearlySum + additionalSum;
   }
   return Math.max(0, Number(fs.totalFee || 0));
 }
@@ -98,9 +124,22 @@ export interface FeeLedgerFilters {
   student?: string;
   course?: string;
   academicYear?: string;
-  paymentFrom?: string;
-  paymentTo?: string;
+  paymentFrom?: string | string[];
+  paymentTo?: string | string[];
   paymentStatus?: string;
+}
+
+function parsePartyFilters(raw?: string | string[]): Set<string> {
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+    ? raw.split(',')
+    : [];
+  return new Set(
+    list
+      .map((item) => item.trim().toUpperCase())
+      .filter((item) => item.length > 0 && item !== 'ALL'),
+  );
 }
 
 export function computeFeeLedger<T extends FeeStructureLike>(
@@ -113,10 +152,10 @@ export function computeFeeLedger<T extends FeeStructureLike>(
   const studentFilter = normalizeLabel(filters.student);
   const courseFilter = normalizeLabel(filters.course);
   const yearFilter = normalizeLabel(filters.academicYear);
-  const fromFilter = (filters.paymentFrom ?? '').trim().toUpperCase();
-  const toFilter = (filters.paymentTo ?? '').trim().toUpperCase();
+  const fromFilterSet = parsePartyFilters(filters.paymentFrom);
+  const toFilterSet = parsePartyFilters(filters.paymentTo);
   const statusFilter = (filters.paymentStatus ?? '').trim().toUpperCase();
-  const hasDirectionFilter = Boolean(fromFilter || toFilter);
+  const hasDirectionFilter = fromFilterSet.size > 0 || toFilterSet.size > 0;
 
   const records: Array<{
     id: string;
@@ -218,8 +257,8 @@ export function computeFeeLedger<T extends FeeStructureLike>(
     const matchingPayments = paidPayments.filter((p) => {
       const pFrom = (p.paymentFrom ?? PaymentParty.STUDENT).toUpperCase();
       const pTo = (p.paymentTo ?? PaymentParty.AMIGO).toUpperCase();
-      if (fromFilter && pFrom !== fromFilter) return false;
-      if (toFilter && pTo !== toFilter) return false;
+      if (fromFilterSet.size > 0 && !fromFilterSet.has(pFrom)) return false;
+      if (toFilterSet.size > 0 && !toFilterSet.has(pTo)) return false;
       return true;
     });
 

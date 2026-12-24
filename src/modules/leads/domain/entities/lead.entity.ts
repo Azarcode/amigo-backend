@@ -1,3 +1,4 @@
+import { Gender } from '../../../students/domain/enums/gender.enum.js';
 import { LeadSource } from '../enums/lead-source.enum.js';
 import { LeadStatus } from '../enums/lead-status.enum.js';
 import { StudyMode } from '../enums/study-mode.enum.js';
@@ -55,17 +56,28 @@ export interface LeadProps {
   serialNumber: number;
   studentName: string;
   phoneNumber: string;
+  parentPhone?: string | null;
   email?: string | null;
   sector: Sector;
   leadStatus: LeadStatus;
   studentPlace?: string | null;
   address?: string | null;
+  age?: number | null;
+  gender?: Gender | null;
 
   // Education fields
   courseDemanded?: string | null;
   educationalQualification?: string | null;
+  streamSpecialisation?: string | null;
+  passoutYear?: number | null;
+  percentage?: number | null;
+  universityBoard?: string | null;
+  qualificationMode?: string | null;
+  additionalQualifications?: string | null;
   studyMode?: StudyMode | null;
+  preferredCollege?: string | null;
   areaPreferred?: string | null;
+  budgetRange?: string | null;
   academicYear?: string | null;
 
   // Job fields
@@ -80,6 +92,17 @@ export interface LeadProps {
   resumeUrl?: string | null;
 
   feedback?: string | null;
+  callOutcome?: string | null;
+  followUpPriority?: string | null;
+  applicationStatus?: string | null;
+  documentsPending?: string | null;
+  feeDiscussion?: string | null;
+  collegeVisitDate?: Date | null;
+  admissionDeadline?: Date | null;
+  admissionConfirmedDate?: Date | null;
+  lostReason?: string | null;
+  nextAction?: string | null;
+  assignedCounsellor?: string | null;
   calledById?: string | null;
   calledBy?: AssignedStaff | null;
   createdById?: string | null;
@@ -109,17 +132,28 @@ export class Lead {
   readonly serialNumber: number;
   readonly studentName: string;
   readonly phoneNumber: string;
+  readonly parentPhone?: string | null;
   readonly email?: string | null;
   readonly sector: Sector;
   readonly leadStatus: LeadStatus;
   readonly studentPlace?: string | null;
   readonly address?: string | null;
+  readonly age?: number | null;
+  readonly gender?: Gender | null;
 
   // Education
   readonly courseDemanded?: string | null;
   readonly educationalQualification?: string | null;
+  readonly streamSpecialisation?: string | null;
+  readonly passoutYear?: number | null;
+  readonly percentage?: number | null;
+  readonly universityBoard?: string | null;
+  readonly qualificationMode?: string | null;
+  readonly additionalQualifications?: string | null;
   readonly studyMode?: StudyMode | null;
+  readonly preferredCollege?: string | null;
   readonly areaPreferred?: string | null;
+  readonly budgetRange?: string | null;
   readonly academicYear?: string | null;
 
   // Jobs
@@ -134,6 +168,17 @@ export class Lead {
   readonly resumeUrl?: string | null;
 
   readonly feedback?: string | null;
+  readonly callOutcome?: string | null;
+  readonly followUpPriority?: string | null;
+  readonly applicationStatus?: string | null;
+  readonly documentsPending?: string | null;
+  readonly feeDiscussion?: string | null;
+  readonly collegeVisitDate?: Date | null;
+  readonly admissionDeadline?: Date | null;
+  readonly admissionConfirmedDate?: Date | null;
+  readonly lostReason?: string | null;
+  readonly nextAction?: string | null;
+  readonly assignedCounsellor?: string | null;
   readonly calledById?: string | null;
   readonly calledBy?: AssignedStaff | null;
   readonly createdById?: string | null;
@@ -162,16 +207,27 @@ export class Lead {
     this.serialNumber = props.serialNumber;
     this.studentName = props.studentName;
     this.phoneNumber = props.phoneNumber;
+    this.parentPhone = props.parentPhone ?? null;
     this.email = props.email ?? null;
     this.sector = props.sector ?? Sector.EDUCATION;
     this.leadStatus = props.leadStatus;
     this.studentPlace = props.studentPlace ?? null;
     this.address = props.address ?? null;
+    this.age = props.age ?? null;
+    this.gender = props.gender ?? null;
 
     this.courseDemanded = props.courseDemanded ?? null;
     this.educationalQualification = props.educationalQualification ?? null;
+    this.streamSpecialisation = props.streamSpecialisation ?? null;
+    this.passoutYear = props.passoutYear ?? null;
+    this.percentage = props.percentage ?? null;
+    this.universityBoard = props.universityBoard ?? null;
+    this.qualificationMode = props.qualificationMode ?? null;
+    this.additionalQualifications = props.additionalQualifications ?? null;
     this.studyMode = props.studyMode ?? null;
+    this.preferredCollege = props.preferredCollege ?? null;
     this.areaPreferred = props.areaPreferred ?? null;
+    this.budgetRange = props.budgetRange ?? null;
     this.academicYear = props.academicYear ?? null;
 
     this.currentLocation = props.currentLocation ?? null;
@@ -185,6 +241,17 @@ export class Lead {
     this.resumeUrl = props.resumeUrl ?? null;
 
     this.feedback = props.feedback ?? null;
+    this.callOutcome = props.callOutcome ?? null;
+    this.followUpPriority = props.followUpPriority ?? null;
+    this.applicationStatus = props.applicationStatus ?? null;
+    this.documentsPending = props.documentsPending ?? null;
+    this.feeDiscussion = props.feeDiscussion ?? null;
+    this.collegeVisitDate = props.collegeVisitDate ?? null;
+    this.admissionDeadline = props.admissionDeadline ?? null;
+    this.admissionConfirmedDate = props.admissionConfirmedDate ?? null;
+    this.lostReason = props.lostReason ?? null;
+    this.nextAction = props.nextAction ?? null;
+    this.assignedCounsellor = props.assignedCounsellor ?? null;
     this.calledById = props.calledById ?? null;
     this.calledBy = props.calledBy ?? null;
     this.createdById = props.createdById ?? null;

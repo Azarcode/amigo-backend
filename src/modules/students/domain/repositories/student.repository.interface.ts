@@ -132,6 +132,24 @@ export interface CreatePaymentData {
   paymentMethod: PaymentMethod;
   paymentFrom?: PaymentParty;
   paymentTo?: PaymentParty;
+  paymentFromName?: string | null;
+  paymentToName?: string | null;
+  paymentReference?: string | null;
+  paymentDate?: Date;
+  receiptUrl?: string | null;
+  remarks?: string | null;
+  recordedById?: string | null;
+}
+
+export interface CreateBatchPaymentData {
+  amount: number;
+  paymentMethod: PaymentMethod;
+  combinations: Array<{
+    paymentFrom: PaymentParty;
+    paymentTo: PaymentParty;
+    paymentFromName?: string | null;
+    paymentToName?: string | null;
+  }>;
   paymentReference?: string | null;
   paymentDate?: Date;
   receiptUrl?: string | null;
@@ -144,6 +162,8 @@ export interface UpdatePaymentData {
   paymentMethod?: PaymentMethod;
   paymentFrom?: PaymentParty;
   paymentTo?: PaymentParty;
+  paymentFromName?: string | null;
+  paymentToName?: string | null;
   paymentReference?: string | null;
   paymentDate?: Date;
   receiptUrl?: string | null;
@@ -170,6 +190,7 @@ export interface IStudentRepository {
   findDocumentById(documentId: string): Promise<StudentDocument | null>;
   deleteDocument(documentId: string): Promise<StudentDocument>;
   addPayment(studentId: string, data: CreatePaymentData): Promise<StudentPayment>;
+  addPaymentsBatch(studentId: string, data: CreateBatchPaymentData): Promise<StudentPayment[]>;
   updatePayment(studentId: string, paymentId: string, data: UpdatePaymentData): Promise<StudentPayment>;
   findPayments(studentId: string, filter?: FindPaymentsFilter): Promise<StudentPayment[]>;
   deletePayment(

@@ -14,6 +14,7 @@ import {
   USER_REPOSITORY,
   type IUserRepository,
 } from '../../../users/domain/repositories/user.repository.interface.js';
+import { Gender } from '../../../students/domain/enums/gender.enum.js';
 import { Lead } from '../../domain/entities/lead.entity.js';
 import { LeadSource } from '../../domain/enums/lead-source.enum.js';
 import { LeadStatus } from '../../domain/enums/lead-status.enum.js';
@@ -27,6 +28,7 @@ import {
 export interface UpdateLeadInput {
   studentName?: string;
   phoneNumber?: string;
+  parentPhone?: string;
   email?: string;
   sector?: Sector;
   leadStatus?: LeadStatus;
@@ -36,9 +38,30 @@ export interface UpdateLeadInput {
   // Education fields
   courseDemanded?: string;
   educationalQualification?: string;
+  streamSpecialisation?: string;
+  passoutYear?: number | null;
+  percentage?: number | null;
+  universityBoard?: string;
+  qualificationMode?: string;
+  additionalQualifications?: string;
+  age?: number | null;
+  gender?: Gender | null;
+  preferredCollege?: string;
+  budgetRange?: string;
   studyMode?: StudyMode;
   areaPreferred?: string;
   academicYear?: string;
+  assignedCounsellor?: string;
+  callOutcome?: string;
+  followUpPriority?: string;
+  applicationStatus?: string;
+  documentsPending?: string;
+  feeDiscussion?: string;
+  collegeVisitDate?: string;
+  admissionDeadline?: string;
+  admissionConfirmedDate?: string;
+  lostReason?: string;
+  nextAction?: string;
 
   // Job fields
   currentLocation?: string;
@@ -154,9 +177,15 @@ export class UpdateLeadUseCase {
       previousFollowUpDate = existing.nextFollowUp;
     }
 
+    const parseOptionalDate = (val?: string) => {
+      if (val === undefined) return undefined;
+      return val ? new Date(val) : null;
+    };
+
     const updated = await this.leadRepository.update(id, {
       studentName: input.studentName,
       phoneNumber: input.phoneNumber,
+      parentPhone: input.parentPhone,
       email: input.email,
       sector: input.sector,
       leadStatus: input.leadStatus,
@@ -164,10 +193,31 @@ export class UpdateLeadUseCase {
       address: input.address,
       courseDemanded: input.courseDemanded,
       educationalQualification: input.educationalQualification,
+      streamSpecialisation: input.streamSpecialisation,
+      passoutYear: input.passoutYear,
+      percentage: input.percentage,
+      universityBoard: input.universityBoard,
+      qualificationMode: input.qualificationMode,
+      additionalQualifications: input.additionalQualifications,
+      age: input.age,
+      gender: input.gender,
+      preferredCollege: input.preferredCollege,
+      budgetRange: input.budgetRange,
       studyMode: input.studyMode,
       areaPreferred: input.areaPreferred,
       academicYear:
         input.academicYear !== undefined ? normalizeAcademicYear(input.academicYear) : undefined,
+      assignedCounsellor: input.assignedCounsellor,
+      callOutcome: input.callOutcome,
+      followUpPriority: input.followUpPriority,
+      applicationStatus: input.applicationStatus,
+      documentsPending: input.documentsPending,
+      feeDiscussion: input.feeDiscussion,
+      collegeVisitDate: parseOptionalDate(input.collegeVisitDate),
+      admissionDeadline: parseOptionalDate(input.admissionDeadline),
+      admissionConfirmedDate: parseOptionalDate(input.admissionConfirmedDate),
+      lostReason: input.lostReason,
+      nextAction: input.nextAction,
       currentLocation: input.currentLocation,
       jobPreference: input.jobPreference,
       preferredIndustry: input.preferredIndustry,

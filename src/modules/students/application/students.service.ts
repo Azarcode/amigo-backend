@@ -15,7 +15,10 @@ import { QueryStudentsDto } from '../presentation/dtos/query-students.dto.js';
 import { QueryStudentPaymentsDto } from '../presentation/dtos/query-student-payments.dto.js';
 import { ReassignAgentDto } from '../presentation/dtos/reassign-agent.dto.js';
 import { ReassignStudentAdminsDto } from '../presentation/dtos/reassign-admins.dto.js';
-import { RecordPaymentDto } from '../presentation/dtos/record-payment.dto.js';
+import {
+  RecordBatchPaymentDto,
+  RecordPaymentDto,
+} from '../presentation/dtos/record-payment.dto.js';
 import { UpdatePaymentDto } from '../presentation/dtos/update-payment.dto.js';
 import { UpdateStatusDto } from '../presentation/dtos/update-status.dto.js';
 import { UpdateStudentDto } from '../presentation/dtos/update-student.dto.js';
@@ -132,6 +135,14 @@ export class StudentsService {
     currentUser: SafeUser,
   ): Promise<StudentPayment> {
     return this.recordPaymentUseCase.execute(studentId, dto, currentUser);
+  }
+
+  recordPaymentsBatch(
+    studentId: string,
+    dto: RecordBatchPaymentDto,
+    currentUser: SafeUser,
+  ): Promise<StudentPayment[]> {
+    return this.recordPaymentUseCase.executeBatch(studentId, dto, currentUser);
   }
 
   updatePayment(

@@ -50,6 +50,10 @@ export class QueryLeadsDto {
 
   @IsString()
   @IsOptional()
+  assignedCounsellor?: string;
+
+  @IsString()
+  @IsOptional()
   branch?: string;
 
   @IsString()
@@ -67,6 +71,14 @@ export class QueryLeadsDto {
   @IsDateString()
   @IsOptional()
   nextFollowUpTo?: string;
+
+  @IsDateString()
+  @IsOptional()
+  createdFrom?: string;
+
+  @IsDateString()
+  @IsOptional()
+  createdTo?: string;
 
   @IsIn(['createdAt', 'updatedAt', 'nextFollowUp', 'lastUpdate', 'serialNumber'])
   @IsOptional()

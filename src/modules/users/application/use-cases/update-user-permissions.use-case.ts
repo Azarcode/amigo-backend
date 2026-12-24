@@ -12,6 +12,10 @@ import {
   normalizeBranchList,
   normalizeBranchName,
 } from '../../../../common/utils/branch-access.util.js';
+import {
+  hasConfiguredFeaturePermissions,
+  normalizeMenuPermissions,
+} from '../../../../common/constants/features.js';
 import { SafeUser } from '../../domain/entities/user.entity.js';
 import { Role } from '../../domain/enums/role.enum.js';
 import {
@@ -55,9 +59,19 @@ export class UpdateUserPermissionsUseCase {
     }
 
     if (currentUser && currentUser.role !== Role.SUPER_ADMIN) {
+      if (currentUser.id === targetId) {
+        throw new ForbiddenException(
+          'You are not authorized to modify your own permissions',
+        );
+      }
       if (existing.role === Role.SUPER_ADMIN) {
         throw new ForbiddenException(
           'Administrators cannot modify Super Administrator permissions',
+        );
+      }
+      if (input.menuPermissions !== undefined) {
+        throw new ForbiddenException(
+          'Only a Super Administrator can configure Allowed Features',
         );
       }
       const actorBranches = getUserAuthorizedBranches(currentUser);
@@ -120,8 +134,37 @@ export class UpdateUserPermissionsUseCase {
       }
     }
 
+    const nextRole = input.role ?? existing.role;
+    let nextMenuPermissions = input.menuPermissions;
+    let nextGroupChat = input.canAccessGroupChat;
+
+    if (nextRole === Role.SUPER_ADMIN) {
+      nextMenuPermissions = null;
+      nextGroupChat = true;
+    } else if (nextMenuPermissions !== undefined) {
+      if (nextMenuPermissions === null) {
+        nextMenuPermissions = null;
+      } else {
+        const normalized = normalizeMenuPermissions(nextMenuPermissions);
+        nextMenuPermissions = normalized;
+        if (normalized) {
+          nextGroupChat = normalized.group_chat;
+        }
+      }
+    } else if (
+      nextGroupChat !== undefined &&
+      hasConfiguredFeaturePermissions(existing.menuPermissions)
+    ) {
+      nextMenuPermissions = {
+        ...existing.menuPermissions,
+        group_chat: Boolean(nextGroupChat),
+      };
+    }
+
     const updated = await this.userRepository.updatePermissions(targetId, {
       ...input,
+      ...(nextMenuPermissions !== undefined ? { menuPermissions: nextMenuPermissions } : {}),
+      ...(nextGroupChat !== undefined ? { canAccessGroupChat: nextGroupChat } : {}),
       ...(normalizedBranches !== undefined ? { allowedBranches: normalizedBranches } : {}),
     });
     return updated.toSafe();

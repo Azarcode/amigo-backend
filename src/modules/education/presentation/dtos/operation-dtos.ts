@@ -1,4 +1,6 @@
 import {
+  IsArray,
+  IsBoolean,
   IsEmail,
   IsEnum,
   IsIn,
@@ -108,14 +110,103 @@ export class RecordAgentPaymentDto {
 }
 
 // Courier DTOs
-export class CreateCourierDto {
-  @IsNotEmpty()
-  @IsString()
-  trackingNumber: string;
+export const COURIER_STATUS_VALUES = [
+  'DRAFT',
+  'READY_TO_DISPATCH',
+  'DISPATCHED',
+  'IN_TRANSIT',
+  'DELIVERED',
+  'RECEIVED_CONFIRMED',
+  'DELIVERY_FAILED',
+  'RETURNED',
+] as const;
 
-  @IsNotEmpty()
+export type CourierStatusValue = (typeof COURIER_STATUS_VALUES)[number];
+
+export const BATCH_DOCUMENT_OPTIONS = [
+  '10th Certificate',
+  'Plus Two Certificate',
+  'Diploma Certificate',
+  'GNM Certificate',
+  'Mark Lists',
+  'Transfer Certificate (TC)',
+  'Migration Certificate',
+  'Other Documents',
+] as const;
+
+export class CreateDocumentBatchDto {
+  @IsNotEmpty({ message: 'Batch name is required' })
   @IsString()
-  courierCompany: string;
+  batchName: string;
+
+  @IsNotEmpty({ message: 'Sending branch is required' })
+  @IsString()
+  sendingBranch: string;
+
+  @IsOptional()
+  @IsString()
+  remarks?: string;
+}
+
+export class UpdateDocumentBatchDto {
+  @IsOptional()
+  @IsString()
+  batchName?: string;
+
+  @IsOptional()
+  @IsString()
+  sendingBranch?: string;
+
+  @IsOptional()
+  @IsString()
+  remarks?: string;
+}
+
+export class AddBatchStudentsDto {
+  @IsArray()
+  @IsString({ each: true })
+  studentIds: string[];
+
+  @IsOptional()
+  @IsString()
+  dispatchGroupId?: string;
+}
+
+export class UpdateBatchStudentDocumentsDto {
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  selectedDocuments?: string[];
+
+  @IsOptional()
+  @IsString()
+  otherDocuments?: string;
+
+  @IsOptional()
+  @IsString()
+  remarks?: string;
+
+  @IsOptional()
+  @IsString()
+  dispatchGroupId?: string;
+}
+
+export class CreateDispatchGroupDto {
+  @IsOptional()
+  @IsString()
+  groupName?: string;
+
+  @IsOptional()
+  @IsString()
+  senderName?: string;
+
+  @IsOptional()
+  @IsString()
+  sendingBranch?: string;
+
+  @IsOptional()
+  @IsString()
+  courierPerson?: string;
 
   @IsOptional()
   @IsString()
@@ -123,49 +214,234 @@ export class CreateCourierDto {
 
   @IsOptional()
   @IsString()
-  studentId?: string;
+  sentTo?: string;
 
   @IsOptional()
   @IsString()
-  studentName?: string;
+  destinationAddress?: string;
 
   @IsOptional()
   @IsString()
-  collegeName?: string;
-
-  @IsNotEmpty()
-  @IsString()
-  senderName: string;
-
-  @IsNotEmpty()
-  @IsString()
-  receiverName: string;
+  receiptUrl?: string;
 
   @IsOptional()
   @IsString()
-  receiverAddress?: string;
+  receiptFileName?: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  documentDetails: string;
+  dispatchRemarks?: string;
+
+  @IsOptional()
+  @IsIn(COURIER_STATUS_VALUES)
+  status?: CourierStatusValue;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  studentIds?: string[];
+}
+
+export class UpdateDispatchGroupDto {
+  @IsOptional()
+  @IsString()
+  groupName?: string;
+
+  @IsOptional()
+  @IsString()
+  senderName?: string;
+
+  @IsOptional()
+  @IsString()
+  sendingBranch?: string;
+
+  @IsOptional()
+  @IsString()
+  courierPerson?: string;
+
+  @IsOptional()
+  @IsString()
+  dispatchDate?: string;
+
+  @IsOptional()
+  @IsString()
+  sentTo?: string;
+
+  @IsOptional()
+  @IsString()
+  destinationAddress?: string;
+
+  @IsOptional()
+  @IsString()
+  receiptUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  receiptFileName?: string;
+
+  @IsOptional()
+  @IsString()
+  dispatchRemarks?: string;
+
+  @IsOptional()
+  @IsIn(COURIER_STATUS_VALUES)
+  status?: CourierStatusValue;
+
+  @IsOptional()
+  @IsString()
+  statusRemarks?: string;
+
+  @IsOptional()
+  @IsString()
+  receivedBy?: string;
+
+  @IsOptional()
+  @IsString()
+  receivedDate?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  receivingConfirmation?: boolean;
+
+  @IsOptional()
+  @IsString()
+  proofOfReceiptUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  proofOfReceiptFileName?: string;
+
+  @IsOptional()
+  @IsString()
+  receivingRemarks?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  studentIds?: string[];
+}
+
+export class UpdateDispatchGroupStatusDto {
+  @IsNotEmpty()
+  @IsIn(COURIER_STATUS_VALUES)
+  status: CourierStatusValue;
 
   @IsOptional()
   @IsString()
   remarks?: string;
 }
 
-export class UpdateCourierStatusDto {
-  @IsNotEmpty()
+export const MOVEMENT_STATUS_VALUES = [
+  'PENDING',
+  'DISPATCHED',
+  'IN_TRANSIT',
+  'DELIVERED',
+  'RECEIVED_CONFIRMED',
+  'FAILED_RETURNED',
+] as const;
+
+export type MovementStatusValue = (typeof MOVEMENT_STATUS_VALUES)[number];
+
+export class CreateBatchMovementDto {
+  @IsOptional()
   @IsString()
-  status: 'DISPATCHED' | 'IN_TRANSIT' | 'DELIVERED' | 'RETURNED';
+  dispatchGroupId?: string;
 
   @IsOptional()
   @IsString()
-  deliveryDate?: string;
+  fromLocation?: string;
+
+  @IsNotEmpty({ message: 'Destination (To) is required' })
+  @IsString()
+  toLocation: string;
+
+  @IsOptional()
+  @IsString()
+  carriedBy?: string;
+
+  @IsOptional()
+  @IsString()
+  dispatchDate?: string;
+
+  @IsOptional()
+  @IsString()
+  destinationAddress?: string;
+
+  @IsOptional()
+  @IsIn(MOVEMENT_STATUS_VALUES)
+  status?: MovementStatusValue;
 
   @IsOptional()
   @IsString()
   remarks?: string;
+
+  @IsOptional()
+  @IsString()
+  supportingDocumentUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  supportingDocumentName?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  appliesToAllInGroup?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  documentItemIds?: string[];
+}
+
+export class UpdateBatchMovementDto {
+  @IsOptional()
+  @IsString()
+  fromLocation?: string;
+
+  @IsOptional()
+  @IsString()
+  toLocation?: string;
+
+  @IsOptional()
+  @IsString()
+  carriedBy?: string;
+
+  @IsOptional()
+  @IsString()
+  dispatchDate?: string;
+
+  @IsOptional()
+  @IsString()
+  destinationAddress?: string;
+
+  @IsOptional()
+  @IsIn(MOVEMENT_STATUS_VALUES)
+  status?: MovementStatusValue;
+
+  @IsOptional()
+  @IsString()
+  remarks?: string;
+
+  @IsOptional()
+  @IsString()
+  statusRemarks?: string;
+
+  @IsOptional()
+  @IsString()
+  supportingDocumentUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  supportingDocumentName?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  appliesToAllInGroup?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  documentItemIds?: string[];
 }
 
 // Notification & Reminder DTOs

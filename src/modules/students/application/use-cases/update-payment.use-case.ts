@@ -62,6 +62,8 @@ export class UpdatePaymentUseCase {
       paymentMethod: dto.paymentMethod,
       paymentFrom: dto.paymentFrom,
       paymentTo: dto.paymentTo,
+      paymentFromName: dto.paymentFromName,
+      paymentToName: dto.paymentToName,
       paymentReference: dto.paymentReference,
       paymentDate: dto.paymentDate ? new Date(dto.paymentDate) : undefined,
       receiptUrl: dto.receiptUrl,

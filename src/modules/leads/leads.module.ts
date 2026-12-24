@@ -8,6 +8,7 @@ import { GetFollowUpRemindersUseCase } from './application/use-cases/get-follow-
 import { GetLeadByIdUseCase } from './application/use-cases/get-lead-by-id.use-case.js';
 import { GetLeadsUseCase } from './application/use-cases/get-leads.use-case.js';
 import { GetStaffPerformanceUseCase } from './application/use-cases/get-staff-performance.use-case.js';
+import { ImportLeadsCsvUseCase } from './application/use-cases/import-leads-csv.use-case.js';
 import { ReassignLeadAdminsUseCase } from './application/use-cases/reassign-lead-admins.use-case.js';
 import { UpdateLeadStatusUseCase } from './application/use-cases/update-lead-status.use-case.js';
 import { UpdateLeadUseCase } from './application/use-cases/update-lead.use-case.js';
@@ -29,6 +30,7 @@ import { LeadsController } from './presentation/leads.controller.js';
     GetLeadByIdUseCase,
     GetFollowUpRemindersUseCase,
     GetStaffPerformanceUseCase,
+    ImportLeadsCsvUseCase,
     UpdateLeadUseCase,
     UpdateLeadStatusUseCase,
     ReassignLeadAdminsUseCase,

@@ -14,6 +14,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
+import { RequireFeature } from '../../../common/decorators/require-feature.decorator.js';
 import { Roles } from '../../../common/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../../common/guards/roles.guard.js';
@@ -41,6 +42,7 @@ export class SystemController {
 
   @Post('payment-proofs/upload')
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER, Role.STAFF)
+  @RequireFeature('students', 'fees')
   @HttpCode(HttpStatus.CREATED)
   @UseInterceptors(
     FileInterceptor('file', {
@@ -57,6 +59,7 @@ export class SystemController {
 
   @Get('payment-proofs/view')
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER, Role.STAFF, Role.AGENT)
+  @RequireFeature('students', 'fees')
   async viewPaymentProof(
     @Query('key') key: string,
     @CurrentUser() user: SafeUser,

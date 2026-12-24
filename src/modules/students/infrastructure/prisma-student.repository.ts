@@ -22,14 +22,16 @@ import { DocumentType } from '../domain/enums/document-type.enum.js';
 import { Gender } from '../domain/enums/gender.enum.js';
 import { PaymentMethod } from '../domain/enums/payment-method.enum.js';
 import {
-  PAYMENT_PARTY_LABELS,
-  PaymentParty,
+  formatPaymentPartyLabel,
+  getCustomPartyNameValidationError,
   getPaymentDirectionValidationError,
+  PaymentParty,
 } from '../domain/enums/payment-party.enum.js';
 import { PaymentStatus } from '../domain/enums/payment-status.enum.js';
 import { calculateStudentFeeTotals as computeStudentFeeTotals } from '../domain/fee-calculation.utils.js';
 import {
   ConvertLeadData,
+  CreateBatchPaymentData,
   CreateDocumentData,
   CreatePaymentData,
   CreateStudentData,
@@ -169,6 +171,8 @@ export class PrismaStudentRepository implements IStudentRepository {
                 paymentMethod: p.paymentMethod as PaymentMethod,
                 paymentFrom: (p.paymentFrom as PaymentParty) ?? PaymentParty.STUDENT,
                 paymentTo: (p.paymentTo as PaymentParty) ?? PaymentParty.AMIGO,
+                paymentFromName: p.paymentFromName ?? null,
+                paymentToName: p.paymentToName ?? null,
                 paymentReference: p.paymentReference,
                 paymentDate: p.paymentDate,
                 paymentStatus: p.paymentStatus as PaymentStatus,
@@ -814,6 +818,8 @@ export class PrismaStudentRepository implements IStudentRepository {
           paymentMethod: p.paymentMethod as PaymentMethod,
           paymentFrom: (p.paymentFrom as PaymentParty) ?? PaymentParty.STUDENT,
           paymentTo: (p.paymentTo as PaymentParty) ?? PaymentParty.AMIGO,
+          paymentFromName: p.paymentFromName ?? null,
+          paymentToName: p.paymentToName ?? null,
           paymentReference: p.paymentReference,
           paymentDate: p.paymentDate,
           paymentStatus: p.paymentStatus as PaymentStatus,
@@ -830,7 +836,18 @@ export class PrismaStudentRepository implements IStudentRepository {
   async addPayment(studentId: string, data: CreatePaymentData): Promise<StudentPayment> {
     const paymentFrom = data.paymentFrom ?? PaymentParty.STUDENT;
     const paymentTo = data.paymentTo ?? PaymentParty.AMIGO;
-    const directionError = getPaymentDirectionValidationError(paymentFrom, paymentTo);
+    const paymentFromName =
+      paymentFrom === PaymentParty.OTHER ? data.paymentFromName?.trim() || null : null;
+    const paymentToName =
+      paymentTo === PaymentParty.OTHER ? data.paymentToName?.trim() || null : null;
+    const directionError =
+      getPaymentDirectionValidationError(paymentFrom, paymentTo) ??
+      getCustomPartyNameValidationError(
+        paymentFrom,
+        paymentTo,
+        paymentFromName,
+        paymentToName,
+      );
     if (directionError) {
       throw new BadRequestException(directionError);
     }
@@ -856,6 +873,8 @@ export class PrismaStudentRepository implements IStudentRepository {
           paymentMethod: data.paymentMethod,
           paymentFrom,
           paymentTo,
+          paymentFromName,
+          paymentToName,
           paymentReference: data.paymentReference?.trim() || null,
           paymentDate: data.paymentDate ?? new Date(),
           paymentStatus: PaymentStatus.PAID,
@@ -890,7 +909,7 @@ export class PrismaStudentRepository implements IStudentRepository {
         },
       });
 
-      const directionLabel = `${PAYMENT_PARTY_LABELS[paymentFrom]} → ${PAYMENT_PARTY_LABELS[paymentTo]}`;
+      const directionLabel = `${formatPaymentPartyLabel(paymentFrom, paymentFromName)} → ${formatPaymentPartyLabel(paymentTo, paymentToName)}`;
       await tx.studentActivity.create({
         data: {
           studentId,
@@ -907,6 +926,8 @@ export class PrismaStudentRepository implements IStudentRepository {
         paymentMethod: payment.paymentMethod as PaymentMethod,
         paymentFrom: (payment.paymentFrom as PaymentParty) ?? PaymentParty.STUDENT,
         paymentTo: (payment.paymentTo as PaymentParty) ?? PaymentParty.AMIGO,
+        paymentFromName: payment.paymentFromName ?? null,
+        paymentToName: payment.paymentToName ?? null,
         paymentReference: payment.paymentReference,
         paymentDate: payment.paymentDate,
         paymentStatus: payment.paymentStatus as PaymentStatus,
@@ -920,6 +941,185 @@ export class PrismaStudentRepository implements IStudentRepository {
     },
     TRANSACTION_OPTIONS,
   );
+  }
+
+  async addPaymentsBatch(
+    studentId: string,
+    data: CreateBatchPaymentData,
+  ): Promise<StudentPayment[]> {
+    if (data.amount <= 0) {
+      throw new BadRequestException('Payment amount must be greater than zero');
+    }
+
+    const dedupedPairs: Array<{
+      paymentFrom: PaymentParty;
+      paymentTo: PaymentParty;
+      paymentFromName: string | null;
+      paymentToName: string | null;
+    }> = [];
+    const seenPairKeys = new Set<string>();
+    for (const pair of data.combinations) {
+      const fromName =
+        pair.paymentFrom === PaymentParty.OTHER ? pair.paymentFromName?.trim() || null : null;
+      const toName =
+        pair.paymentTo === PaymentParty.OTHER ? pair.paymentToName?.trim() || null : null;
+      const err =
+        getPaymentDirectionValidationError(pair.paymentFrom, pair.paymentTo) ??
+        getCustomPartyNameValidationError(
+          pair.paymentFrom,
+          pair.paymentTo,
+          fromName,
+          toName,
+        );
+      if (err) {
+        throw new BadRequestException(err);
+      }
+      const key = `${pair.paymentFrom}:${fromName?.toLowerCase() ?? ''}->${pair.paymentTo}:${toName?.toLowerCase() ?? ''}`;
+      if (!seenPairKeys.has(key)) {
+        seenPairKeys.add(key);
+        dedupedPairs.push({
+          paymentFrom: pair.paymentFrom,
+          paymentTo: pair.paymentTo,
+          paymentFromName: fromName,
+          paymentToName: toName,
+        });
+      }
+    }
+
+    if (dedupedPairs.length === 0) {
+      throw new BadRequestException('At least one valid From → To combination is required.');
+    }
+
+    const effectiveDate = data.paymentDate ?? new Date();
+    const dayStart = new Date(effectiveDate);
+    dayStart.setUTCHours(0, 0, 0, 0);
+    const dayEnd = new Date(effectiveDate);
+    dayEnd.setUTCHours(23, 59, 59, 999);
+    const cleanRef = data.paymentReference?.trim() || null;
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        const student = await tx.student.findUnique({ where: { id: studentId } });
+        if (!student) {
+          throw new NotFoundException(`Student with ID '${studentId}' not found`);
+        }
+
+        const existingPayments = await tx.studentPayment.findMany({
+          where: {
+            studentId,
+            paymentStatus: PaymentStatus.PAID,
+            paymentDate: { gte: dayStart, lte: dayEnd },
+            amount: data.amount,
+            paymentMethod: data.paymentMethod,
+          },
+          select: {
+            paymentFrom: true,
+            paymentTo: true,
+            paymentFromName: true,
+            paymentToName: true,
+            paymentReference: true,
+          },
+        });
+
+        for (const pair of dedupedPairs) {
+          const isDuplicate = existingPayments.some(
+            (existing) =>
+              existing.paymentFrom === pair.paymentFrom &&
+              existing.paymentTo === pair.paymentTo &&
+              (existing.paymentFromName?.trim().toLowerCase() || null) ===
+                (pair.paymentFromName?.toLowerCase() || null) &&
+              (existing.paymentToName?.trim().toLowerCase() || null) ===
+                (pair.paymentToName?.toLowerCase() || null) &&
+              (existing.paymentReference?.trim() || null) === cleanRef,
+          );
+          if (isDuplicate) {
+            throw new ConflictException(
+              `Duplicate payment entry detected for ${formatPaymentPartyLabel(pair.paymentFrom, pair.paymentFromName)} → ${formatPaymentPartyLabel(pair.paymentTo, pair.paymentToName)} (₹${data.amount.toLocaleString('en-IN')}).`,
+            );
+          }
+        }
+
+        const createdPayments: StudentPayment[] = [];
+        for (const pair of dedupedPairs) {
+          const payment = await tx.studentPayment.create({
+            data: {
+              studentId,
+              amount: data.amount,
+              paymentMethod: data.paymentMethod,
+              paymentFrom: pair.paymentFrom,
+              paymentTo: pair.paymentTo,
+              paymentFromName: pair.paymentFromName,
+              paymentToName: pair.paymentToName,
+              paymentReference: cleanRef,
+              paymentDate: effectiveDate,
+              paymentStatus: PaymentStatus.PAID,
+              receiptUrl: data.receiptUrl?.trim() || null,
+              remarks: data.remarks?.trim() || null,
+              recordedById: data.recordedById ?? null,
+            },
+            include: {
+              recordedBy: { select: userSummarySelect },
+            },
+          });
+
+          const directionLabel = `${formatPaymentPartyLabel(pair.paymentFrom, pair.paymentFromName)} → ${formatPaymentPartyLabel(pair.paymentTo, pair.paymentToName)}`;
+          await tx.studentActivity.create({
+            data: {
+              studentId,
+              action: 'PAYMENT_RECORDED',
+              description: `Payment (${directionLabel}) of ₹${data.amount.toLocaleString('en-IN')} recorded via ${data.paymentMethod}${cleanRef ? ` (Ref: ${cleanRef})` : ''}`,
+              performedById: data.recordedById ?? null,
+            },
+          });
+
+          createdPayments.push(
+            new StudentPayment({
+              id: payment.id,
+              studentId: payment.studentId,
+              amount: payment.amount,
+              paymentMethod: payment.paymentMethod as PaymentMethod,
+              paymentFrom: (payment.paymentFrom as PaymentParty) ?? PaymentParty.STUDENT,
+              paymentTo: (payment.paymentTo as PaymentParty) ?? PaymentParty.AMIGO,
+              paymentFromName: payment.paymentFromName ?? null,
+              paymentToName: payment.paymentToName ?? null,
+              paymentReference: payment.paymentReference,
+              paymentDate: payment.paymentDate,
+              paymentStatus: payment.paymentStatus as PaymentStatus,
+              receiptUrl: payment.receiptUrl,
+              remarks: payment.remarks,
+              recordedById: payment.recordedById,
+              recordedBy: payment.recordedBy,
+              createdAt: payment.createdAt,
+              updatedAt: payment.updatedAt,
+            }),
+          );
+        }
+
+        const allPayments = await tx.studentPayment.findMany({
+          where: {
+            studentId,
+            paymentStatus: PaymentStatus.PAID,
+          },
+        });
+
+        const { feePaid, feeBalance, feeStatus } = this.calculateStudentFeeTotals(
+          allPayments,
+          student.totalFee,
+        );
+
+        await tx.student.update({
+          where: { id: studentId },
+          data: {
+            feePaid,
+            feeBalance,
+            feeStatus,
+          },
+        });
+
+        return createdPayments;
+      },
+      TRANSACTION_OPTIONS,
+    );
   }
 
   async updatePayment(
@@ -941,7 +1141,21 @@ export class PrismaStudentRepository implements IStudentRepository {
 
         const nextFrom = data.paymentFrom ?? (existing.paymentFrom as PaymentParty) ?? PaymentParty.STUDENT;
         const nextTo = data.paymentTo ?? (existing.paymentTo as PaymentParty) ?? PaymentParty.AMIGO;
-        const directionError = getPaymentDirectionValidationError(nextFrom, nextTo);
+        const nextFromName =
+          nextFrom === PaymentParty.OTHER
+            ? (data.paymentFromName !== undefined
+                ? data.paymentFromName?.trim() || null
+                : existing.paymentFromName ?? null)
+            : null;
+        const nextToName =
+          nextTo === PaymentParty.OTHER
+            ? (data.paymentToName !== undefined
+                ? data.paymentToName?.trim() || null
+                : existing.paymentToName ?? null)
+            : null;
+        const directionError =
+          getPaymentDirectionValidationError(nextFrom, nextTo) ??
+          getCustomPartyNameValidationError(nextFrom, nextTo, nextFromName, nextToName);
         if (directionError) {
           throw new BadRequestException(directionError);
         }
@@ -957,6 +1171,8 @@ export class PrismaStudentRepository implements IStudentRepository {
             ...(data.paymentMethod !== undefined ? { paymentMethod: data.paymentMethod } : {}),
             paymentFrom: nextFrom,
             paymentTo: nextTo,
+            paymentFromName: nextFromName,
+            paymentToName: nextToName,
             ...(data.paymentReference !== undefined
               ? { paymentReference: data.paymentReference?.trim() || null }
               : {}),
@@ -991,7 +1207,7 @@ export class PrismaStudentRepository implements IStudentRepository {
           },
         });
 
-        const directionLabel = `${PAYMENT_PARTY_LABELS[nextFrom]} → ${PAYMENT_PARTY_LABELS[nextTo]}`;
+        const directionLabel = `${formatPaymentPartyLabel(nextFrom, nextFromName)} → ${formatPaymentPartyLabel(nextTo, nextToName)}`;
         await tx.studentActivity.create({
           data: {
             studentId,
@@ -1008,6 +1224,8 @@ export class PrismaStudentRepository implements IStudentRepository {
           paymentMethod: updatedPayment.paymentMethod as PaymentMethod,
           paymentFrom: (updatedPayment.paymentFrom as PaymentParty) ?? PaymentParty.STUDENT,
           paymentTo: (updatedPayment.paymentTo as PaymentParty) ?? PaymentParty.AMIGO,
+          paymentFromName: updatedPayment.paymentFromName ?? null,
+          paymentToName: updatedPayment.paymentToName ?? null,
           paymentReference: updatedPayment.paymentReference,
           paymentDate: updatedPayment.paymentDate,
           paymentStatus: updatedPayment.paymentStatus as PaymentStatus,
@@ -1078,7 +1296,7 @@ export class PrismaStudentRepository implements IStudentRepository {
         // 4. Record audit history in studentActivity
         const fromParty = (payment.paymentFrom as PaymentParty) ?? PaymentParty.STUDENT;
         const toParty = (payment.paymentTo as PaymentParty) ?? PaymentParty.AMIGO;
-        const directionLabel = `${PAYMENT_PARTY_LABELS[fromParty]} → ${PAYMENT_PARTY_LABELS[toParty]}`;
+        const directionLabel = `${formatPaymentPartyLabel(fromParty, payment.paymentFromName)} → ${formatPaymentPartyLabel(toParty, payment.paymentToName)}`;
         const paymentRefText = payment.paymentReference ? ` (Ref: ${payment.paymentReference})` : '';
         await tx.studentActivity.create({
           data: {

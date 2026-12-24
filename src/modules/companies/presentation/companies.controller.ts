@@ -12,6 +12,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
+import { RequireFeature } from '../../../common/decorators/require-feature.decorator.js';
 import { Roles } from '../../../common/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../../common/guards/roles.guard.js';
@@ -27,6 +28,7 @@ import { UpdateCompanyDto } from './dtos/update-company.dto.js';
 
 @Controller('companies')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@RequireFeature('companies')
 export class CompaniesController {
   constructor(private readonly companiesService: CompaniesService) {}
 
@@ -48,6 +50,7 @@ export class CompaniesController {
 
   @Get('vacancies')
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER, Role.STAFF, Role.AGENT)
+  @RequireFeature('companies', 'job_candidates')
   getVacancies(
     @Query('companyId') companyId: string | undefined,
     @CurrentUser() currentUser: SafeUser,

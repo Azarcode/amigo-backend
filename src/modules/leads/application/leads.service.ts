@@ -28,6 +28,11 @@ import {
   StaffPerformanceQuery,
   StaffPerformanceResult,
 } from './use-cases/get-staff-performance.use-case.js';
+import {
+  ImportLeadsCsvUseCase,
+  LeadCsvImportConfirmResult,
+  LeadCsvImportPreviewResult,
+} from './use-cases/import-leads-csv.use-case.js';
 import { ReassignLeadAdminsUseCase } from './use-cases/reassign-lead-admins.use-case.js';
 import { UpdateLeadInput, UpdateLeadUseCase } from './use-cases/update-lead.use-case.js';
 import {
@@ -48,6 +53,7 @@ export class LeadsService {
     private readonly getFollowUpRemindersUseCase: GetFollowUpRemindersUseCase,
     private readonly getStaffPerformanceUseCase: GetStaffPerformanceUseCase,
     private readonly convertLeadToCompanyUseCase: ConvertLeadToCompanyUseCase,
+    private readonly importLeadsCsvUseCase: ImportLeadsCsvUseCase,
     @Inject(LEAD_REPOSITORY)
     private readonly leadRepository: ILeadRepository,
   ) {}
@@ -105,5 +111,21 @@ export class LeadsService {
     currentUser: SafeUser,
   ): Promise<StaffPerformanceResult> {
     return this.getStaffPerformanceUseCase.execute(query, currentUser);
+  }
+
+  previewCsvImport(
+    fileBuffer: Buffer,
+    fileName: string,
+    currentUser: SafeUser,
+  ): Promise<LeadCsvImportPreviewResult> {
+    return this.importLeadsCsvUseCase.preview(fileBuffer, fileName, currentUser);
+  }
+
+  confirmCsvImport(
+    fileBuffer: Buffer,
+    fileName: string,
+    currentUser: SafeUser,
+  ): Promise<LeadCsvImportConfirmResult> {
+    return this.importLeadsCsvUseCase.confirm(fileBuffer, fileName, currentUser);
   }
 }

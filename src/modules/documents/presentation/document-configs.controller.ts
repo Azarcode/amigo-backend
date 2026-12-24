@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
+import { RequireFeature } from '../../../common/decorators/require-feature.decorator.js';
 import { Roles } from '../../../common/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../../common/guards/roles.guard.js';
@@ -25,15 +26,18 @@ import {
 
 @Controller('documents/configs')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@RequireFeature('documents')
 export class DocumentConfigsController {
   constructor(private readonly configsService: DocumentConfigsService) {}
 
   @Get()
+  @RequireFeature('documents', 'students', 'document_tracking')
   listConfigs(@Query() query: QueryDocumentConfigsDto) {
     return this.configsService.listConfigs(query);
   }
 
   @Get(':id')
+  @RequireFeature('documents', 'students', 'document_tracking')
   getConfigById(@Param('id') id: string) {
     return this.configsService.getConfigById(id);
   }

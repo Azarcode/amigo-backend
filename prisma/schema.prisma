@@ -74,6 +74,16 @@ model User {
   createdNotifications  NotificationItem[]        @relation("CreatedNotifications")
   groupChatMessages     GroupChatMessage[]        @relation("GroupChatMessages")
   hrEmployee            HrEmployee?               @relation("HrEmployeeUser")
+  leadImportLogs        LeadImportLog[]           @relation("LeadImportLogs")
+  createdCouriers       CourierRecord[]           @relation("CourierCreatedBy")
+  courierStatusChanges  CourierStatusHistory[]    @relation("CourierStatusChangedBy")
+  createdDocumentBatches DocumentBatch[]          @relation("DocumentBatchCreatedBy")
+  createdDispatchGroups  DocumentBatchDispatchGroup[] @relation("DispatchGroupCreatedBy")
+  updatedDispatchGroups  DocumentBatchDispatchGroup[] @relation("DispatchGroupUpdatedBy")
+  documentBatchStatusChanges DocumentBatchStatusHistory[] @relation("DocumentBatchStatusChangedBy")
+  createdDocumentMovements DocumentBatchMovement[]    @relation("MovementCreatedBy")
+  updatedDocumentMovements DocumentBatchMovement[]    @relation("MovementUpdatedBy")
+  documentMovementHistoryChanges DocumentBatchMovementHistory[] @relation("MovementHistoryChangedBy")
 
   @@map("users")
 }
@@ -84,6 +94,14 @@ enum LeadStatus {
   WARM
   COLD
   CONTACTED
+  COUNSELLING_DONE
+  PARENT_CONTACTED
+  INTERESTED
+  COLLEGE_VISIT_PLANNED
+  APPLICATION_STARTED
+  ADMISSION_PROCESSING
+  ADMISSION_CONFIRMED
+  NOT_INTERESTED
   FOLLOW_UP
   CONVERTED
   LOST
@@ -112,17 +130,28 @@ model Lead {
   serialNumber             Int         @unique @default(autoincrement())
   studentName              String      // Candidate / Student / Contact Name
   phoneNumber              String
+  parentPhone              String?
   email                    String?     // Email address
   sector                   Sector      @default(EDUCATION)
   leadStatus               LeadStatus  @default(WARM)
   studentPlace             String?     // City / Place
   address                  String?
+  age                      Int?
+  gender                   Gender?
 
   // Education Sector Fields
   courseDemanded           String?
   educationalQualification String?
+  streamSpecialisation     String?
+  passoutYear              Int?
+  percentage               Float?
+  universityBoard          String?
+  qualificationMode        String?
+  additionalQualifications String?
   studyMode                StudyMode?
+  preferredCollege         String?
   areaPreferred            String?
+  budgetRange              String?
   branch                   String?
   academicYear             String?
 
@@ -138,6 +167,17 @@ model Lead {
   resumeUrl                String?
 
   feedback                 String?
+  callOutcome              String?
+  followUpPriority         String?
+  applicationStatus        String?
+  documentsPending         String?
+  feeDiscussion            String?
+  collegeVisitDate         DateTime?
+  admissionDeadline        DateTime?
+  admissionConfirmedDate   DateTime?
+  lostReason               String?
+  nextAction               String?
+  assignedCounsellor       String?
   createdById              String?
   createdBy                User?       @relation("CreatedLeads", fields: [createdById], references: [id], onDelete: SetNull)
   createdByRole            Role?
@@ -215,6 +255,7 @@ enum PaymentParty {
   AGENT
   COLLEGE
   AMIGO
+  OTHER
 }
 
 enum DocumentSector {
@@ -306,6 +347,7 @@ model Student {
   activities               StudentActivity[]
   assignedAdmins           StudentAdminAssignment[]
   courierRecords           CourierRecord[]
+  documentBatchEntries     DocumentBatchStudent[]
   documentUploadLinks      DocumentUploadLink[]
   notifications            NotificationItem[]
 
@@ -401,6 +443,8 @@ model StudentPayment {
   paymentMethod    PaymentMethod
   paymentFrom      PaymentParty  @default(STUDENT)
   paymentTo        PaymentParty  @default(AMIGO)
+  paymentFromName  String?
+  paymentToName    String?
   paymentReference String?
   paymentDate      DateTime      @default(now())
   paymentStatus    PaymentStatus @default(PAID)
@@ -498,6 +542,24 @@ model LeadAdminAssignment {
   @@index([leadId])
   @@index([adminId])
   @@map("lead_admin_assignments")
+}
+
+model LeadImportLog {
+  id                String   @id @default(cuid())
+  fileName          String
+  importedById      String?
+  importedBy        User?    @relation("LeadImportLogs", fields: [importedById], references: [id], onDelete: SetNull)
+  totalRows         Int
+  createdCount      Int      @default(0)
+  updatedCount      Int      @default(0)
+  skippedDuplicates Int      @default(0)
+  failedCount       Int      @default(0)
+  detailsJson       Json?
+  createdAt         DateTime @default(now())
+
+  @@index([importedById])
+  @@index([createdAt])
+  @@map("lead_import_logs")
 }
 
 model StudentAdminAssignment {
@@ -927,10 +989,11 @@ model CollegeFeeStructure {
   college       College  @relation(fields: [collegeId], references: [id], onDelete: Cascade)
   courseId      String
   course        Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  academicYear  String   @default("2026-2027")
-  durationYears Int      @default(1)
-  yearlyFees    Float[]  @default([])
-  totalFee      Float    @default(0)
+  academicYear    String   @default("2026-2027")
+  durationYears   Int      @default(1)
+  yearlyFees      Float[]  @default([])
+  additionalCosts Json?    @default("[]")
+  totalFee        Float    @default(0)
   notes         String?
   createdById   String?
   createdAt     DateTime @default(now())
@@ -1008,35 +1071,248 @@ model AgentPayment {
 }
 
 enum CourierStatus {
+  DRAFT
+  READY_TO_DISPATCH
   DISPATCHED
   IN_TRANSIT
   DELIVERED
+  RECEIVED_CONFIRMED
+  DELIVERY_FAILED
   RETURNED
 }
 
 model CourierRecord {
-  id              String        @id @default(cuid())
-  trackingNumber  String        @unique
-  courierCompany  String
-  dispatchDate    DateTime      @default(now())
-  deliveryDate    DateTime?
-  studentId       String?
-  student         Student?      @relation(fields: [studentId], references: [id], onDelete: SetNull)
-  studentName     String?
-  collegeName     String?
-  senderName      String
-  receiverName    String
-  receiverAddress String?
-  documentDetails String
-  status          CourierStatus @default(DISPATCHED)
-  remarks         String?
-  createdById     String?
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  id                     String                 @id @default(cuid())
+  trackingNumber         String?
+  courierCompany         String?
+  dispatchDate           DateTime?
+  deliveryDate           DateTime?
+  studentId              String?
+  student                Student?               @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  studentCode            String?
+  studentName            String?
+  courseName             String?
+  admissionCategory      String?
+  collegeName            String?
+  branch                 String?
+  senderName             String
+  receiverName           String
+  receiverAddress        String?
+  documentIds            String[]               @default([])
+  documentDetails        String
+  receiptUrl             String?
+  receiptFileName        String?
+  receivedBy             String?
+  receivedDate           DateTime?
+  receivingConfirmation  Boolean                @default(false)
+  proofOfReceiptUrl      String?
+  proofOfReceiptFileName String?
+  receivingRemarks       String?
+  status                 CourierStatus          @default(DRAFT)
+  remarks                String?
+  migratedToBatch        Boolean                @default(false)
+  createdById            String?
+  createdBy              User?                  @relation("CourierCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  statusHistory          CourierStatusHistory[]
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
 
   @@index([trackingNumber])
   @@index([status])
+  @@index([branch])
+  @@index([studentId])
+  @@index([collegeName])
+  @@index([dispatchDate])
+  @@index([receivingConfirmation])
   @@map("courier_records")
+}
+
+model CourierStatusHistory {
+  id          String         @id @default(cuid())
+  courierId   String
+  courier     CourierRecord  @relation(fields: [courierId], references: [id], onDelete: Cascade)
+  fromStatus  CourierStatus?
+  toStatus    CourierStatus
+  remarks     String?
+  changedById String?
+  changedBy   User?          @relation("CourierStatusChangedBy", fields: [changedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime       @default(now())
+
+  @@index([courierId])
+  @@index([createdAt])
+  @@map("courier_status_history")
+}
+
+model DocumentBatch {
+  id             String                       @id @default(cuid())
+  batchName      String
+  sendingBranch  String
+  remarks        String?
+  createdById    String?
+  createdBy      User?                        @relation("DocumentBatchCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdByName  String?
+  students       DocumentBatchStudent[]
+  dispatchGroups DocumentBatchDispatchGroup[]
+  movements      DocumentBatchMovement[]
+  createdAt      DateTime                     @default(now())
+  updatedAt      DateTime                     @updatedAt
+
+  @@index([sendingBranch])
+  @@index([createdAt])
+  @@map("document_batches")
+}
+
+model DocumentBatchDispatchGroup {
+  id                     String                       @id @default(cuid())
+  batchId                String
+  batch                  DocumentBatch                @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  groupName              String                       @default("Main Dispatch")
+  senderName             String?
+  sendingBranch          String?
+  courierPerson          String?
+  dispatchDate           DateTime?
+  sentTo                 String?
+  destinationAddress     String?
+  receiptUrl             String?
+  receiptFileName        String?
+  dispatchRemarks        String?
+  receivedBy             String?
+  receivedDate           DateTime?
+  receivingConfirmation  Boolean                      @default(false)
+  proofOfReceiptUrl      String?
+  proofOfReceiptFileName String?
+  receivingRemarks       String?
+  status                 CourierStatus                @default(DRAFT)
+  migratedCourierId      String?                      @unique
+  createdById            String?
+  createdBy              User?                        @relation("DispatchGroupCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedById            String?
+  updatedBy              User?                        @relation("DispatchGroupUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  students               DocumentBatchStudent[]
+  statusHistory          DocumentBatchStatusHistory[]
+  movements              DocumentBatchMovement[]
+  createdAt              DateTime                     @default(now())
+  updatedAt              DateTime                     @updatedAt
+
+  @@index([batchId])
+  @@index([status])
+  @@index([sendingBranch])
+  @@map("document_batch_dispatch_groups")
+}
+
+model DocumentBatchStudent {
+  id                String                      @id @default(cuid())
+  batchId           String
+  batch             DocumentBatch               @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  studentId         String
+  student           Student                     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  dispatchGroupId   String?
+  dispatchGroup     DocumentBatchDispatchGroup? @relation(fields: [dispatchGroupId], references: [id], onDelete: SetNull)
+  selectedDocuments String[]                    @default([])
+  otherDocuments    String?
+  remarks           String?
+  documentItems     DocumentBatchStudentItem[]
+  createdAt         DateTime                    @default(now())
+  updatedAt         DateTime                    @updatedAt
+
+  @@unique([batchId, studentId])
+  @@index([batchId])
+  @@index([studentId])
+  @@index([dispatchGroupId])
+  @@map("document_batch_students")
+}
+
+model DocumentBatchStudentItem {
+  id             String               @id @default(cuid())
+  batchStudentId String
+  batchStudent   DocumentBatchStudent @relation(fields: [batchStudentId], references: [id], onDelete: Cascade)
+  documentName   String
+  specification  String?
+  remarks        String?
+  createdAt      DateTime             @default(now())
+
+  @@index([batchStudentId])
+  @@map("document_batch_student_items")
+}
+
+model DocumentBatchStatusHistory {
+  id              String                     @id @default(cuid())
+  dispatchGroupId String
+  dispatchGroup   DocumentBatchDispatchGroup @relation(fields: [dispatchGroupId], references: [id], onDelete: Cascade)
+  fromStatus      CourierStatus?
+  toStatus        CourierStatus
+  remarks         String?
+  changedById     String?
+  changedBy       User?                      @relation("DocumentBatchStatusChangedBy", fields: [changedById], references: [id], onDelete: SetNull)
+  changedByName   String?
+  createdAt       DateTime                   @default(now())
+
+  @@index([dispatchGroupId])
+  @@index([createdAt])
+  @@map("document_batch_status_history")
+}
+
+enum MovementStatus {
+  PENDING
+  DISPATCHED
+  IN_TRANSIT
+  DELIVERED
+  RECEIVED_CONFIRMED
+  FAILED_RETURNED
+}
+
+model DocumentBatchMovement {
+  id                     String                         @id @default(cuid())
+  batchId                String
+  batch                  DocumentBatch                  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  dispatchGroupId        String
+  dispatchGroup          DocumentBatchDispatchGroup     @relation(fields: [dispatchGroupId], references: [id], onDelete: Cascade)
+  stepOrder              Int                            @default(1)
+  fromLocation           String
+  toLocation             String
+  carriedBy              String?
+  dispatchDate           DateTime?
+  destinationAddress     String?
+  status                 MovementStatus                 @default(PENDING)
+  remarks                String?
+  supportingDocumentUrl  String?
+  supportingDocumentName String?
+  appliesToAllInGroup    Boolean                        @default(true)
+  documentItemIds        String[]                       @default([])
+  createdById            String?
+  createdBy              User?                          @relation("MovementCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdByName          String?
+  updatedById            String?
+  updatedBy              User?                          @relation("MovementUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedByName          String?
+  history                DocumentBatchMovementHistory[]
+  createdAt              DateTime                       @default(now())
+  updatedAt              DateTime                       @updatedAt
+
+  @@index([batchId])
+  @@index([dispatchGroupId, stepOrder])
+  @@index([status])
+  @@map("document_batch_movements")
+}
+
+model DocumentBatchMovementHistory {
+  id            String                @id @default(cuid())
+  movementId    String
+  movement      DocumentBatchMovement @relation(fields: [movementId], references: [id], onDelete: Cascade)
+  fromStatus    MovementStatus?
+  toStatus      MovementStatus
+  fromLocation  String?
+  toLocation    String?
+  carriedBy     String?
+  remarks       String?
+  changedById   String?
+  changedBy     User?                 @relation("MovementHistoryChangedBy", fields: [changedById], references: [id], onDelete: SetNull)
+  changedByName String?
+  createdAt     DateTime              @default(now())
+
+  @@index([movementId])
+  @@index([createdAt])
+  @@map("document_batch_movement_history")
 }
 
 enum NotificationCategory {

@@ -8,6 +8,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
+import { RequireFeature } from '../../../common/decorators/require-feature.decorator.js';
 import { Roles } from '../../../common/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../../common/guards/roles.guard.js';
@@ -18,6 +19,7 @@ import { GenerateDocumentLinkDto } from './dtos/document-link.dtos.js';
 
 @Controller('students/:studentId/document-links')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@RequireFeature('documents', 'students')
 export class DocumentLinksController {
   constructor(private readonly linksService: DocumentLinksService) {}
 

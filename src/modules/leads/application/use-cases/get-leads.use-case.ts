@@ -22,11 +22,14 @@ export interface GetLeadsQuery {
   source?: LeadSource;
   courseDemanded?: string;
   calledById?: string;
+  assignedCounsellor?: string;
   branch?: string;
   academicYear?: string;
   search?: string;
   nextFollowUpFrom?: string;
   nextFollowUpTo?: string;
+  createdFrom?: string;
+  createdTo?: string;
   sortBy?: 'createdAt' | 'updatedAt' | 'nextFollowUp' | 'lastUpdate' | 'serialNumber';
   sortOrder?: 'asc' | 'desc';
 }
@@ -64,8 +67,28 @@ export class GetLeadsUseCase {
     const allowedBranchesFilter = resolveScopedBranchFilter(currentUser, query.branch);
     const academicYear = normalizeAcademicYear(query.academicYear) ?? undefined;
 
-    const nextFollowUpFrom = query.nextFollowUpFrom ? new Date(query.nextFollowUpFrom) : undefined;
-    const nextFollowUpTo = query.nextFollowUpTo ? new Date(query.nextFollowUpTo) : undefined;
+    const parseStartDate = (value?: string): Date | undefined => {
+      if (!value) return undefined;
+      const trimmed = value.trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+        return new Date(`${trimmed}T00:00:00.000Z`);
+      }
+      return new Date(trimmed);
+    };
+
+    const parseEndDate = (value?: string): Date | undefined => {
+      if (!value) return undefined;
+      const trimmed = value.trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+        return new Date(`${trimmed}T23:59:59.999Z`);
+      }
+      return new Date(trimmed);
+    };
+
+    const nextFollowUpFrom = parseStartDate(query.nextFollowUpFrom);
+    const nextFollowUpTo = parseEndDate(query.nextFollowUpTo);
+    const createdFrom = parseStartDate(query.createdFrom);
+    const createdTo = parseEndDate(query.createdTo);
 
     const { leads, total } = await this.leadRepository.findMany({
       sector: query.sector,
@@ -75,11 +98,14 @@ export class GetLeadsUseCase {
       academicYear,
       courseDemanded: query.courseDemanded,
       calledById: effectiveCalledById,
+      assignedCounsellor: query.assignedCounsellor,
       createdByOrCalledById,
       allowedBranchesFilter,
       search: query.search,
       nextFollowUpFrom,
       nextFollowUpTo,
+      createdFrom,
+      createdTo,
       skip,
       take: limit,
       sortBy: query.sortBy,

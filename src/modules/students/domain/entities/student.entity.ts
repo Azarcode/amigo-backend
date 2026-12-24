@@ -82,6 +82,8 @@ export interface StudentPaymentProps {
   paymentMethod: PaymentMethod;
   paymentFrom?: PaymentParty;
   paymentTo?: PaymentParty;
+  paymentFromName?: string | null;
+  paymentToName?: string | null;
   paymentReference?: string | null;
   paymentDate: Date;
   paymentStatus: PaymentStatus;
@@ -100,6 +102,8 @@ export class StudentPayment {
   readonly paymentMethod: PaymentMethod;
   readonly paymentFrom: PaymentParty;
   readonly paymentTo: PaymentParty;
+  readonly paymentFromName?: string | null;
+  readonly paymentToName?: string | null;
   readonly paymentReference?: string | null;
   readonly paymentDate: Date;
   readonly paymentStatus: PaymentStatus;
@@ -117,6 +121,8 @@ export class StudentPayment {
     this.paymentMethod = props.paymentMethod;
     this.paymentFrom = props.paymentFrom ?? PaymentParty.STUDENT;
     this.paymentTo = props.paymentTo ?? PaymentParty.AMIGO;
+    this.paymentFromName = props.paymentFromName ?? null;
+    this.paymentToName = props.paymentToName ?? null;
     this.paymentReference = props.paymentReference ?? null;
     this.paymentDate = props.paymentDate;
     this.paymentStatus = props.paymentStatus;

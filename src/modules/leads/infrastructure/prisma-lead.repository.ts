@@ -3,6 +3,7 @@ import { buildBranchPrismaWhere } from '../../../common/utils/branch-access.util
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import { Role } from '../../users/domain/enums/role.enum.js';
 import { Lead } from '../domain/entities/lead.entity.js';
+import { Gender } from '../../students/domain/enums/gender.enum.js';
 import { LeadSource } from '../domain/enums/lead-source.enum.js';
 import { LeadStatus } from '../domain/enums/lead-status.enum.js';
 import { Sector } from '../domain/enums/sector.enum.js';
@@ -19,6 +20,7 @@ interface PrismaLeadRecord {
   serialNumber: number;
   studentName: string;
   phoneNumber: string;
+  parentPhone: string | null;
   email: string | null;
   sector: string;
   leadStatus: string;
@@ -26,9 +28,30 @@ interface PrismaLeadRecord {
   address: string | null;
   courseDemanded: string | null;
   educationalQualification: string | null;
+  streamSpecialisation: string | null;
+  passoutYear: number | null;
+  percentage: number | null;
+  universityBoard: string | null;
+  qualificationMode: string | null;
+  additionalQualifications: string | null;
+  age: number | null;
+  gender: string | null;
+  preferredCollege: string | null;
+  budgetRange: string | null;
   studyMode: string | null;
   areaPreferred: string | null;
   academicYear: string | null;
+  assignedCounsellor: string | null;
+  callOutcome: string | null;
+  followUpPriority: string | null;
+  applicationStatus: string | null;
+  documentsPending: string | null;
+  feeDiscussion: string | null;
+  collegeVisitDate: Date | null;
+  admissionDeadline: Date | null;
+  admissionConfirmedDate: Date | null;
+  lostReason: string | null;
+  nextAction: string | null;
   currentLocation: string | null;
   jobPreference: string | null;
   preferredIndustry: string | null;
@@ -184,6 +207,7 @@ export class PrismaLeadRepository implements ILeadRepository {
       serialNumber: raw.serialNumber,
       studentName: raw.studentName,
       phoneNumber: raw.phoneNumber,
+      parentPhone: raw.parentPhone ?? null,
       email: raw.email,
       sector: (raw.sector as Sector) ?? Sector.EDUCATION,
       leadStatus: raw.leadStatus as LeadStatus,
@@ -191,9 +215,30 @@ export class PrismaLeadRepository implements ILeadRepository {
       address: raw.address,
       courseDemanded: raw.courseDemanded,
       educationalQualification: raw.educationalQualification,
+      streamSpecialisation: raw.streamSpecialisation ?? null,
+      passoutYear: raw.passoutYear ?? null,
+      percentage: raw.percentage ?? null,
+      universityBoard: raw.universityBoard ?? null,
+      qualificationMode: raw.qualificationMode ?? null,
+      additionalQualifications: raw.additionalQualifications ?? null,
+      age: raw.age ?? null,
+      gender: (raw.gender as Gender) ?? null,
+      preferredCollege: raw.preferredCollege ?? null,
+      budgetRange: raw.budgetRange ?? null,
       studyMode: (raw.studyMode as StudyMode) ?? null,
       areaPreferred: raw.areaPreferred,
       academicYear: raw.academicYear ?? null,
+      assignedCounsellor: raw.assignedCounsellor ?? null,
+      callOutcome: raw.callOutcome ?? null,
+      followUpPriority: raw.followUpPriority ?? null,
+      applicationStatus: raw.applicationStatus ?? null,
+      documentsPending: raw.documentsPending ?? null,
+      feeDiscussion: raw.feeDiscussion ?? null,
+      collegeVisitDate: raw.collegeVisitDate ?? null,
+      admissionDeadline: raw.admissionDeadline ?? null,
+      admissionConfirmedDate: raw.admissionConfirmedDate ?? null,
+      lostReason: raw.lostReason ?? null,
+      nextAction: raw.nextAction ?? null,
       currentLocation: raw.currentLocation,
       jobPreference: raw.jobPreference,
       preferredIndustry: raw.preferredIndustry,
@@ -287,6 +332,7 @@ export class PrismaLeadRepository implements ILeadRepository {
       data: {
         studentName: data.studentName.trim(),
         phoneNumber: data.phoneNumber.trim(),
+        parentPhone: data.parentPhone?.trim() || null,
         email: data.email?.trim() || null,
         sector: data.sector ?? Sector.EDUCATION,
         leadStatus: data.leadStatus ?? LeadStatus.NEW,
@@ -294,9 +340,30 @@ export class PrismaLeadRepository implements ILeadRepository {
         address: data.address?.trim() ?? null,
         courseDemanded: data.courseDemanded?.trim() ?? null,
         educationalQualification: data.educationalQualification?.trim() ?? null,
+        streamSpecialisation: data.streamSpecialisation?.trim() || null,
+        passoutYear: data.passoutYear ?? null,
+        percentage: data.percentage ?? null,
+        universityBoard: data.universityBoard?.trim() || null,
+        qualificationMode: data.qualificationMode?.trim() || null,
+        additionalQualifications: data.additionalQualifications?.trim() || null,
+        age: data.age ?? null,
+        gender: data.gender ?? null,
+        preferredCollege: data.preferredCollege?.trim() || null,
+        budgetRange: data.budgetRange?.trim() || null,
         studyMode: data.studyMode ?? null,
         areaPreferred: data.areaPreferred?.trim() ?? null,
         academicYear: data.academicYear?.trim() || null,
+        assignedCounsellor: data.assignedCounsellor?.trim() || null,
+        callOutcome: data.callOutcome?.trim() || null,
+        followUpPriority: data.followUpPriority?.trim() || null,
+        applicationStatus: data.applicationStatus?.trim() || null,
+        documentsPending: data.documentsPending?.trim() || null,
+        feeDiscussion: data.feeDiscussion?.trim() || null,
+        collegeVisitDate: data.collegeVisitDate ?? null,
+        admissionDeadline: data.admissionDeadline ?? null,
+        admissionConfirmedDate: data.admissionConfirmedDate ?? null,
+        lostReason: data.lostReason?.trim() || null,
+        nextAction: data.nextAction?.trim() || null,
         currentLocation: data.currentLocation?.trim() ?? null,
         jobPreference: data.jobPreference?.trim() ?? null,
         preferredIndustry: data.preferredIndustry?.trim() ?? null,
@@ -379,6 +446,13 @@ export class PrismaLeadRepository implements ILeadRepository {
       where.calledById = filter.calledById;
     }
 
+    if (filter.assignedCounsellor) {
+      where.assignedCounsellor = {
+        contains: filter.assignedCounsellor.trim(),
+        mode: 'insensitive',
+      };
+    }
+
     const branchWhere = buildBranchPrismaWhere(filter.allowedBranchesFilter ?? null, 'branch');
     if (branchWhere) {
       andConditions.push(branchWhere);
@@ -412,13 +486,27 @@ export class PrismaLeadRepository implements ILeadRepository {
       where.nextFollowUp = dateFilter;
     }
 
+    if (filter.createdFrom || filter.createdTo) {
+      const createdDateFilter: Record<string, Date> = {};
+      if (filter.createdFrom) {
+        createdDateFilter.gte = filter.createdFrom;
+      }
+      if (filter.createdTo) {
+        createdDateFilter.lte = filter.createdTo;
+      }
+      where.createdAt = createdDateFilter;
+    }
+
     if (filter.search) {
       const term = filter.search.trim();
       const orConditions: Record<string, unknown>[] = [
         { studentName: { contains: term, mode: 'insensitive' } },
         { phoneNumber: { contains: term, mode: 'insensitive' } },
+        { parentPhone: { contains: term, mode: 'insensitive' } },
         { email: { contains: term, mode: 'insensitive' } },
         { studentPlace: { contains: term, mode: 'insensitive' } },
+        { preferredCollege: { contains: term, mode: 'insensitive' } },
+        { assignedCounsellor: { contains: term, mode: 'insensitive' } },
         { currentLocation: { contains: term, mode: 'insensitive' } },
         { courseDemanded: { contains: term, mode: 'insensitive' } },
         { jobPreference: { contains: term, mode: 'insensitive' } },
@@ -497,6 +585,7 @@ export class PrismaLeadRepository implements ILeadRepository {
 
     if (data.studentName !== undefined) updatePayload.studentName = data.studentName.trim();
     if (data.phoneNumber !== undefined) updatePayload.phoneNumber = data.phoneNumber.trim();
+    if (data.parentPhone !== undefined) updatePayload.parentPhone = data.parentPhone?.trim() || null;
     if (data.email !== undefined) updatePayload.email = data.email?.trim() || null;
     if (data.sector !== undefined) updatePayload.sector = data.sector;
     if (data.leadStatus !== undefined) updatePayload.leadStatus = data.leadStatus;
@@ -510,12 +599,67 @@ export class PrismaLeadRepository implements ILeadRepository {
     if (data.educationalQualification !== undefined) {
       updatePayload.educationalQualification = data.educationalQualification?.trim() ?? null;
     }
+    if (data.streamSpecialisation !== undefined) {
+      updatePayload.streamSpecialisation = data.streamSpecialisation?.trim() || null;
+    }
+    if (data.passoutYear !== undefined) updatePayload.passoutYear = data.passoutYear;
+    if (data.percentage !== undefined) updatePayload.percentage = data.percentage;
+    if (data.universityBoard !== undefined) {
+      updatePayload.universityBoard = data.universityBoard?.trim() || null;
+    }
+    if (data.qualificationMode !== undefined) {
+      updatePayload.qualificationMode = data.qualificationMode?.trim() || null;
+    }
+    if (data.additionalQualifications !== undefined) {
+      updatePayload.additionalQualifications = data.additionalQualifications?.trim() || null;
+    }
+    if (data.age !== undefined) updatePayload.age = data.age;
+    if (data.gender !== undefined) updatePayload.gender = data.gender;
+    if (data.preferredCollege !== undefined) {
+      updatePayload.preferredCollege = data.preferredCollege?.trim() || null;
+    }
+    if (data.budgetRange !== undefined) {
+      updatePayload.budgetRange = data.budgetRange?.trim() || null;
+    }
     if (data.studyMode !== undefined) updatePayload.studyMode = data.studyMode;
     if (data.areaPreferred !== undefined) {
       updatePayload.areaPreferred = data.areaPreferred?.trim() ?? null;
     }
     if (data.academicYear !== undefined) {
       updatePayload.academicYear = data.academicYear?.trim() || null;
+    }
+    if (data.assignedCounsellor !== undefined) {
+      updatePayload.assignedCounsellor = data.assignedCounsellor?.trim() || null;
+    }
+    if (data.callOutcome !== undefined) {
+      updatePayload.callOutcome = data.callOutcome?.trim() || null;
+    }
+    if (data.followUpPriority !== undefined) {
+      updatePayload.followUpPriority = data.followUpPriority?.trim() || null;
+    }
+    if (data.applicationStatus !== undefined) {
+      updatePayload.applicationStatus = data.applicationStatus?.trim() || null;
+    }
+    if (data.documentsPending !== undefined) {
+      updatePayload.documentsPending = data.documentsPending?.trim() || null;
+    }
+    if (data.feeDiscussion !== undefined) {
+      updatePayload.feeDiscussion = data.feeDiscussion?.trim() || null;
+    }
+    if (data.collegeVisitDate !== undefined) {
+      updatePayload.collegeVisitDate = data.collegeVisitDate;
+    }
+    if (data.admissionDeadline !== undefined) {
+      updatePayload.admissionDeadline = data.admissionDeadline;
+    }
+    if (data.admissionConfirmedDate !== undefined) {
+      updatePayload.admissionConfirmedDate = data.admissionConfirmedDate;
+    }
+    if (data.lostReason !== undefined) {
+      updatePayload.lostReason = data.lostReason?.trim() || null;
+    }
+    if (data.nextAction !== undefined) {
+      updatePayload.nextAction = data.nextAction?.trim() || null;
     }
     if (data.currentLocation !== undefined) {
       updatePayload.currentLocation = data.currentLocation?.trim() ?? null;

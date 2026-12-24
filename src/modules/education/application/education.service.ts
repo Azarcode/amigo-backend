@@ -8,6 +8,8 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
+import { R2StorageService } from '../../../infrastructure/storage/r2-storage.service.js';
+import type { StorageFileStream } from '../../../infrastructure/storage/interfaces/storage.interface.js';
 import {
   CANONICAL_BRANCHES,
   HEAD_OFFICE_BRANCH,
@@ -27,6 +29,7 @@ import {
   calculateStructureTotalFee,
   calculateStudentFeeTotals,
   computeFeeLedger,
+  normalizeAdditionalCosts,
 } from '../../students/domain/fee-calculation.utils.js';
 import {
   computeReminderSchedule,
@@ -45,9 +48,13 @@ import {
 } from '../presentation/dtos/college-course.dtos.js';
 import {
   AddAgentCommissionDto,
+  AddBatchStudentsDto,
   ApproveExpenseDto,
+  BATCH_DOCUMENT_OPTIONS,
   CreateAgentDto,
-  CreateCourierDto,
+  CreateBatchMovementDto,
+  CreateDispatchGroupDto,
+  CreateDocumentBatchDto,
   CreateEmployeeDto,
   CreateExpenseDto,
   CreateNotificationDto,
@@ -57,7 +64,11 @@ import {
   QueryNotificationsDto,
   RecordAgentPaymentDto,
   RecordAttendanceDto,
-  UpdateCourierStatusDto,
+  UpdateBatchMovementDto,
+  UpdateBatchStudentDocumentsDto,
+  UpdateDispatchGroupDto,
+  UpdateDispatchGroupStatusDto,
+  UpdateDocumentBatchDto,
   UpdateEmployeeDto,
   UpdateNotificationDto,
   UpdateVisitorStatusDto,
@@ -67,7 +78,10 @@ import {
 export class EducationService implements OnModuleInit, OnModuleDestroy {
   private reminderSweepInterval: NodeJS.Timeout | null = null;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storageService: R2StorageService,
+  ) {}
 
   onModuleInit() {
     void this.syncCanonicalBranches().catch(() => undefined);
@@ -258,13 +272,23 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
     return { durationYears: clamped, duration: label };
   }
 
-  private normalizeYearlyFees(yearlyFees: number[] | undefined, durationYears: number) {
+  private normalizeYearlyFees(
+    yearlyFees: number[] | undefined,
+    durationYears: number,
+    additionalCostsRaw?: unknown,
+  ) {
     const normalized = Array.from({ length: durationYears }, (_, index) => {
       const val = Number(yearlyFees?.[index] ?? 0);
       return Number.isFinite(val) && val >= 0 ? val : 0;
     });
-    const totalFee = normalized.reduce((sum, val) => sum + val, 0);
-    return { yearlyFees: normalized, totalFee };
+    const additionalCosts = normalizeAdditionalCosts(additionalCostsRaw);
+    const yearlyTotal = normalized.reduce((sum, val) => sum + val, 0);
+    const additionalTotal = additionalCosts.reduce((sum, item) => sum + item.price, 0);
+    return {
+      yearlyFees: normalized,
+      additionalCosts,
+      totalFee: yearlyTotal + additionalTotal,
+    };
   }
 
   async createCourse(dto: CreateCourseDto) {
@@ -450,7 +474,11 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       ? durationYears
       : resolvedCourse?.durationYears ?? durationYears;
 
-    const { yearlyFees, totalFee } = this.normalizeYearlyFees(dto.yearlyFees, effectiveDurationYears);
+    const { yearlyFees, additionalCosts, totalFee } = this.normalizeYearlyFees(
+      dto.yearlyFees,
+      effectiveDurationYears,
+      dto.additionalCosts,
+    );
     const academicYear = normalizeAcademicYear(dto.academicYear) || '2026-2027';
 
     const saved = await this.prisma.collegeFeeStructure.upsert({
@@ -467,6 +495,7 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
         academicYear,
         durationYears: effectiveDurationYears,
         yearlyFees,
+        additionalCosts: additionalCosts as any,
         totalFee,
         notes: dto.notes,
         createdById: userId,
@@ -474,6 +503,7 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       update: {
         durationYears: effectiveDurationYears,
         yearlyFees,
+        additionalCosts: additionalCosts as any,
         totalFee,
         notes: dto.notes,
       },
@@ -531,7 +561,13 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
 
     const durationYears = resolvedDuration.durationYears;
     const rawYearlyFees = dto.yearlyFees !== undefined ? dto.yearlyFees : existing.yearlyFees;
-    const { yearlyFees, totalFee } = this.normalizeYearlyFees(rawYearlyFees, durationYears);
+    const rawAdditionalCosts =
+      dto.additionalCosts !== undefined ? dto.additionalCosts : existing.additionalCosts;
+    const { yearlyFees, additionalCosts, totalFee } = this.normalizeYearlyFees(
+      rawYearlyFees,
+      durationYears,
+      rawAdditionalCosts,
+    );
     const academicYear = dto.academicYear
       ? normalizeAcademicYear(dto.academicYear) || existing.academicYear
       : undefined;
@@ -544,6 +580,7 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
         ...(academicYear && { academicYear }),
         durationYears,
         yearlyFees,
+        ...(dto.additionalCosts !== undefined && { additionalCosts: additionalCosts as any }),
         totalFee,
         ...(dto.notes !== undefined && { notes: dto.notes }),
       },
@@ -562,6 +599,7 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
     course?: { name: string } | null;
     academicYear: string;
     yearlyFees: number[];
+    additionalCosts?: unknown;
     totalFee: number;
   }) {
     const collegeName = structure.college?.name?.trim();
@@ -617,8 +655,8 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
       student?: string;
       course?: string;
       academicYear?: string;
-      paymentFrom?: string;
-      paymentTo?: string;
+      paymentFrom?: string | string[];
+      paymentTo?: string | string[];
       paymentStatus?: string;
     },
     user?: SafeUser,
@@ -1661,60 +1699,1303 @@ export class EducationService implements OnModuleInit, OnModuleDestroy {
   }
 
   // ==========================================================================
-  // 7. COURIER MANAGEMENT (Requirement 11)
+  // 7. BATCH-BASED DOCUMENT TRACKING MANAGEMENT
   // ==========================================================================
 
-  async getCouriers(query: { status?: string; search?: string }) {
-    const where: any = {};
-    if (query.status) where.status = query.status;
-    if (query.search) {
-      where.OR = [
-        { trackingNumber: { contains: query.search, mode: 'insensitive' } },
-        { studentName: { contains: query.search, mode: 'insensitive' } },
-        { collegeName: { contains: query.search, mode: 'insensitive' } },
-        { courierCompany: { contains: query.search, mode: 'insensitive' } },
-      ];
+  private readonly documentBatchInclude = {
+    createdBy: {
+      select: { id: true, name: true, email: true, role: true },
+    },
+    students: {
+      orderBy: { createdAt: 'asc' as const },
+      include: {
+        student: {
+          select: {
+            id: true,
+            studentId: true,
+            name: true,
+            courseSelected: true,
+            collegePreferred: true,
+            branch: true,
+            studyMode: true,
+            admissionStatus: true,
+            academicYear: true,
+            assignedAgentId: true,
+          },
+        },
+        documentItems: {
+          orderBy: { createdAt: 'asc' as const },
+        },
+      },
+    },
+    dispatchGroups: {
+      orderBy: { createdAt: 'asc' as const },
+      include: {
+        createdBy: {
+          select: { id: true, name: true, email: true, role: true },
+        },
+        updatedBy: {
+          select: { id: true, name: true, email: true, role: true },
+        },
+        statusHistory: {
+          orderBy: { createdAt: 'desc' as const },
+          include: {
+            changedBy: {
+              select: { id: true, name: true, email: true, role: true },
+            },
+          },
+        },
+        movements: {
+          orderBy: [{ stepOrder: 'asc' as const }, { createdAt: 'asc' as const }],
+          include: {
+            createdBy: {
+              select: { id: true, name: true, email: true, role: true },
+            },
+            updatedBy: {
+              select: { id: true, name: true, email: true, role: true },
+            },
+            history: {
+              orderBy: { createdAt: 'desc' as const },
+              include: {
+                changedBy: {
+                  select: { id: true, name: true, email: true, role: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+
+  private isDispatchedCourierStatus(status?: string | null): boolean {
+    return (
+      status === 'DISPATCHED' ||
+      status === 'IN_TRANSIT' ||
+      status === 'DELIVERED' ||
+      status === 'RECEIVED_CONFIRMED'
+    );
+  }
+
+  private computeBatchStatus(
+    dispatchGroups: Array<{ status: string; receivingConfirmation: boolean }>,
+  ): string {
+    if (!dispatchGroups || dispatchGroups.length === 0) {
+      return 'DRAFT';
+    }
+    const allConfirmed = dispatchGroups.every(
+      (g) => g.receivingConfirmation || g.status === 'RECEIVED_CONFIRMED',
+    );
+    if (allConfirmed) return 'RECEIVED_CONFIRMED';
+
+    const statuses = dispatchGroups.map((g) => g.status);
+    if (statuses.every((s) => s === statuses[0])) {
+      return statuses[0];
+    }
+    if (statuses.includes('DELIVERED')) return 'DELIVERED';
+    if (statuses.includes('IN_TRANSIT')) return 'IN_TRANSIT';
+    if (statuses.includes('DISPATCHED')) return 'DISPATCHED';
+    if (statuses.includes('DELIVERY_FAILED')) return 'DELIVERY_FAILED';
+    if (statuses.includes('RETURNED')) return 'RETURNED';
+    if (statuses.includes('READY_TO_DISPATCH')) return 'READY_TO_DISPATCH';
+    return 'DRAFT';
+  }
+
+  private serializeBatch(batch: any) {
+    const dispatchGroups = batch.dispatchGroups || [];
+    const students = batch.students || [];
+    return {
+      ...batch,
+      createdByLabel: batch.createdByName || batch.createdBy?.name || 'System',
+      totalStudents: students.length,
+      batchStatus: this.computeBatchStatus(dispatchGroups),
+      dispatchGroupCount: dispatchGroups.length,
+    };
+  }
+
+  private normalizeSelectedDocumentList(
+    selectedDocuments?: string[],
+    otherDocuments?: string,
+  ): string[] {
+    const allowedSet = new Set<string>(BATCH_DOCUMENT_OPTIONS);
+    const cleaned = (selectedDocuments || [])
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0 && allowedSet.has(item));
+    const unique = Array.from(new Set(cleaned));
+    if (otherDocuments && otherDocuments.trim() && !unique.includes('Other Documents')) {
+      unique.push('Other Documents');
+    }
+    return unique;
+  }
+
+  private async preserveLegacyCourierRecordsIfNeeded() {
+    const legacyRecords = await this.prisma.courierRecord.findMany({
+      where: { migratedToBatch: false },
+      include: {
+        createdBy: { select: { id: true, name: true } },
+        statusHistory: {
+          orderBy: { createdAt: 'asc' },
+          include: { changedBy: { select: { id: true, name: true } } },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    if (legacyRecords.length === 0) return;
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const rec of legacyRecords) {
+        const exists = await tx.documentBatchDispatchGroup.findUnique({
+          where: { migratedCourierId: rec.id },
+          select: { id: true },
+        });
+        if (exists) {
+          await tx.courierRecord.update({
+            where: { id: rec.id },
+            data: { migratedToBatch: true },
+          });
+          continue;
+        }
+
+        const branchName = normalizeBranchName(rec.branch) || rec.branch || 'Kollam';
+        const label =
+          rec.receiverName?.trim() ||
+          rec.studentName?.trim() ||
+          rec.id.slice(-6);
+
+        const batch = await tx.documentBatch.create({
+          data: {
+            batchName: `Preserved Dispatch - ${label}`,
+            sendingBranch: branchName,
+            remarks: rec.remarks || 'Migrated from historical courier tracking record',
+            createdById: rec.createdById ?? null,
+            createdByName: rec.createdBy?.name || rec.senderName || 'System',
+            createdAt: rec.createdAt,
+          },
+        });
+
+        const group = await tx.documentBatchDispatchGroup.create({
+          data: {
+            batchId: batch.id,
+            groupName: rec.collegeName ? `${rec.collegeName} Dispatch` : 'Main Dispatch',
+            senderName: rec.senderName || null,
+            sendingBranch: branchName,
+            courierPerson: rec.courierCompany || null,
+            dispatchDate: rec.dispatchDate ?? null,
+            sentTo: rec.receiverName || null,
+            destinationAddress: rec.receiverAddress || null,
+            receiptUrl: rec.receiptUrl || null,
+            receiptFileName: rec.receiptFileName || null,
+            dispatchRemarks: rec.remarks || null,
+            receivedBy: rec.receivedBy || null,
+            receivedDate: rec.receivedDate ?? null,
+            receivingConfirmation: rec.receivingConfirmation,
+            proofOfReceiptUrl: rec.proofOfReceiptUrl || null,
+            proofOfReceiptFileName: rec.proofOfReceiptFileName || null,
+            receivingRemarks: rec.receivingRemarks || null,
+            status: rec.status,
+            migratedCourierId: rec.id,
+            createdById: rec.createdById ?? null,
+          },
+        });
+
+        if (rec.statusHistory && rec.statusHistory.length > 0) {
+          for (const h of rec.statusHistory) {
+            await tx.documentBatchStatusHistory.create({
+              data: {
+                dispatchGroupId: group.id,
+                fromStatus: h.fromStatus,
+                toStatus: h.toStatus,
+                remarks: h.remarks || null,
+                changedById: h.changedById ?? null,
+                changedByName: h.changedBy?.name || null,
+                createdAt: h.createdAt,
+              },
+            });
+          }
+        } else {
+          await tx.documentBatchStatusHistory.create({
+            data: {
+              dispatchGroupId: group.id,
+              fromStatus: null,
+              toStatus: rec.status,
+              remarks: rec.remarks || 'Preserved courier record',
+              changedById: rec.createdById ?? null,
+              changedByName: rec.createdBy?.name || rec.senderName || null,
+              createdAt: rec.createdAt,
+            },
+          });
+        }
+
+        if (rec.studentId) {
+          const batchStudent = await tx.documentBatchStudent.create({
+            data: {
+              batchId: batch.id,
+              studentId: rec.studentId,
+              dispatchGroupId: group.id,
+              selectedDocuments: rec.documentDetails ? ['Other Documents'] : [],
+              otherDocuments: rec.documentDetails || null,
+              remarks: rec.remarks || null,
+            },
+          });
+          if (rec.documentDetails) {
+            await tx.documentBatchStudentItem.create({
+              data: {
+                batchStudentId: batchStudent.id,
+                documentName: 'Other Documents',
+                specification: rec.documentDetails,
+                remarks: rec.remarks || null,
+              },
+            });
+          }
+        }
+
+        await tx.courierRecord.update({
+          where: { id: rec.id },
+          data: { migratedToBatch: true },
+        });
+      }
+    });
+  }
+
+  async searchStudentsForDocumentBatch(
+    q: string | undefined,
+    batchId: string | undefined,
+    currentUser: SafeUser,
+  ) {
+    const scopedBranches = resolveScopedBranchFilter(currentUser);
+    const branchWhere = buildBranchPrismaWhere(scopedBranches, 'branch');
+    const andFilters: any[] = [];
+    if (branchWhere) andFilters.push(branchWhere);
+    if (currentUser.role === Role.AGENT) {
+      andFilters.push({ assignedAgentId: currentUser.id });
+    }
+    const term = q?.trim();
+    if (term) {
+      andFilters.push({
+        OR: [
+          { studentId: { contains: term, mode: 'insensitive' } },
+          { name: { contains: term, mode: 'insensitive' } },
+        ],
+      });
     }
 
-    return this.prisma.courierRecord.findMany({
-      where,
-      include: { student: true },
-      orderBy: { dispatchDate: 'desc' },
-    });
+    const [students, existingBatchStudents] = await Promise.all([
+      this.prisma.student.findMany({
+        where: andFilters.length > 0 ? { AND: andFilters } : undefined,
+        orderBy: [{ name: 'asc' }, { studentId: 'asc' }],
+        take: 25,
+        select: {
+          id: true,
+          studentId: true,
+          name: true,
+        },
+      }),
+      batchId
+        ? this.prisma.documentBatchStudent.findMany({
+            where: { batchId },
+            select: { studentId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const existingSet = new Set(existingBatchStudents.map((item) => item.studentId));
+    return students.map((st) => ({
+      id: st.id,
+      studentId: st.studentId,
+      name: st.name,
+      alreadyAdded: existingSet.has(st.id),
+    }));
   }
 
-  async createCourier(dto: CreateCourierDto, userId?: string) {
-    return this.prisma.courierRecord.create({
-      data: {
-        trackingNumber: dto.trackingNumber,
-        courierCompany: dto.courierCompany,
-        dispatchDate: dto.dispatchDate ? new Date(dto.dispatchDate) : new Date(),
-        studentId: dto.studentId,
-        studentName: dto.studentName,
-        collegeName: dto.collegeName,
-        senderName: dto.senderName,
-        receiverName: dto.receiverName,
-        receiverAddress: dto.receiverAddress,
-        documentDetails: dto.documentDetails,
-        remarks: dto.remarks,
-        createdById: userId,
-      },
+  async getDocumentBatches(
+    query: { branch?: string; status?: string; search?: string },
+    currentUser: SafeUser,
+  ) {
+    await this.preserveLegacyCourierRecordsIfNeeded();
+
+    const scopedBranches = resolveScopedBranchFilter(currentUser, query.branch);
+    const branchWhere = buildBranchPrismaWhere(scopedBranches, 'sendingBranch');
+    const andConditions: any[] = [];
+    if (branchWhere) andConditions.push(branchWhere);
+
+    if (currentUser.role === Role.AGENT) {
+      andConditions.push({
+        OR: [
+          { createdById: currentUser.id },
+          { students: { some: { student: { assignedAgentId: currentUser.id } } } },
+        ],
+      });
+    }
+
+    if (query.search && query.search.trim()) {
+      const term = query.search.trim();
+      andConditions.push({
+        OR: [
+          { batchName: { contains: term, mode: 'insensitive' } },
+          { sendingBranch: { contains: term, mode: 'insensitive' } },
+          { createdByName: { contains: term, mode: 'insensitive' } },
+          {
+            dispatchGroups: {
+              some: {
+                OR: [
+                  { courierPerson: { contains: term, mode: 'insensitive' } },
+                  { sentTo: { contains: term, mode: 'insensitive' } },
+                ],
+              },
+            },
+          },
+          {
+            students: {
+              some: {
+                student: {
+                  OR: [
+                    { name: { contains: term, mode: 'insensitive' } },
+                    { studentId: { contains: term, mode: 'insensitive' } },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      });
+    }
+
+    const batches = await this.prisma.documentBatch.findMany({
+      where: andConditions.length > 0 ? { AND: andConditions } : undefined,
+      include: this.documentBatchInclude,
+      orderBy: [{ createdAt: 'desc' }],
     });
+
+    const serialized = batches.map((b) => this.serializeBatch(b));
+    if (query.status && query.status !== 'ALL') {
+      const targetStatus = query.status.trim().toUpperCase();
+      return serialized.filter(
+        (b) =>
+          b.batchStatus === targetStatus ||
+          b.dispatchGroups.some((g: any) => g.status === targetStatus),
+      );
+    }
+    return serialized;
   }
 
-  async updateCourierStatus(id: string, dto: UpdateCourierStatusDto) {
-    return this.prisma.courierRecord.update({
+  async getDocumentBatchById(id: string, currentUser: SafeUser) {
+    const batch = await this.prisma.documentBatch.findUnique({
       where: { id },
+      include: this.documentBatchInclude,
+    });
+    if (!batch) {
+      throw new NotFoundException(`Document batch with ID '${id}' not found`);
+    }
+
+    assertBranchRecordAccess(currentUser, batch.sendingBranch);
+    if (currentUser.role === Role.AGENT) {
+      const hasAgentStudent = (batch.students || []).some(
+        (bs: any) => bs.student?.assignedAgentId === currentUser.id,
+      );
+      if (batch.createdById !== currentUser.id && !hasAgentStudent) {
+        throw new ForbiddenException('You do not have permission to view this document batch');
+      }
+    }
+
+    return this.serializeBatch(batch);
+  }
+
+  async createDocumentBatch(dto: CreateDocumentBatchDto, currentUser: SafeUser) {
+    const batchName = dto.batchName?.trim();
+    if (!batchName) {
+      throw new BadRequestException('Batch name is required');
+    }
+    const assignedBranch = resolveAssignableBranch(currentUser, dto.sendingBranch);
+
+    const createdId = await this.prisma.$transaction(async (tx) => {
+      const batch = await tx.documentBatch.create({
+        data: {
+          batchName,
+          sendingBranch: assignedBranch,
+          remarks: dto.remarks?.trim() || null,
+          createdById: currentUser.id,
+          createdByName: currentUser.name || currentUser.email,
+        },
+      });
+
+      const defaultGroup = await tx.documentBatchDispatchGroup.create({
+        data: {
+          batchId: batch.id,
+          groupName: 'Main Dispatch',
+          senderName: currentUser.name || currentUser.email,
+          sendingBranch: assignedBranch,
+          status: 'DRAFT',
+          createdById: currentUser.id,
+          updatedById: currentUser.id,
+        },
+      });
+
+      await tx.documentBatchStatusHistory.create({
+        data: {
+          dispatchGroupId: defaultGroup.id,
+          fromStatus: null,
+          toStatus: 'DRAFT',
+          remarks: 'Batch created',
+          changedById: currentUser.id,
+          changedByName: currentUser.name || currentUser.email,
+        },
+      });
+
+      return batch.id;
+    });
+
+    return this.getDocumentBatchById(createdId, currentUser);
+  }
+
+  async updateDocumentBatch(id: string, dto: UpdateDocumentBatchDto, currentUser: SafeUser) {
+    const existing = await this.getDocumentBatchById(id, currentUser);
+    const anyDispatched = (existing.dispatchGroups || []).some((g: any) =>
+      this.isDispatchedCourierStatus(g.status),
+    );
+    if (dto.sendingBranch !== undefined && anyDispatched) {
+      throw new BadRequestException('Cannot change sending branch after dispatch has started');
+    }
+
+    const nextBranch =
+      dto.sendingBranch !== undefined
+        ? resolveAssignableBranch(currentUser, dto.sendingBranch)
+        : undefined;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.documentBatch.update({
+        where: { id },
+        data: {
+          ...(dto.batchName !== undefined && { batchName: dto.batchName.trim() }),
+          ...(nextBranch !== undefined && { sendingBranch: nextBranch }),
+          ...(dto.remarks !== undefined && { remarks: dto.remarks?.trim() || null }),
+        },
+      });
+
+      if (nextBranch) {
+        await tx.documentBatchDispatchGroup.updateMany({
+          where: {
+            batchId: id,
+            status: 'DRAFT',
+          },
+          data: { sendingBranch: nextBranch },
+        });
+      }
+    });
+
+    return this.getDocumentBatchById(id, currentUser);
+  }
+
+  async deleteDocumentBatch(id: string, currentUser: SafeUser) {
+    const existing = await this.getDocumentBatchById(id, currentUser);
+    const migratedCourierIds = (existing.dispatchGroups || [])
+      .map((g: any) => g.migratedCourierId)
+      .filter((cid: unknown): cid is string => typeof cid === 'string' && cid.length > 0);
+
+    return this.prisma.$transaction(async (tx) => {
+      if (migratedCourierIds.length > 0) {
+        await tx.courierRecord.updateMany({
+          where: { id: { in: migratedCourierIds } },
+          data: { migratedToBatch: true },
+        });
+      }
+      return tx.documentBatch.delete({ where: { id } });
+    });
+  }
+
+  async addStudentsToDocumentBatch(
+    batchId: string,
+    dto: AddBatchStudentsDto,
+    currentUser: SafeUser,
+  ) {
+    const batch = await this.getDocumentBatchById(batchId, currentUser);
+    const requestedIds = Array.from(
+      new Set((dto.studentIds || []).map((id) => id.trim()).filter(Boolean)),
+    );
+    if (requestedIds.length === 0) {
+      throw new BadRequestException('Please select at least one existing student');
+    }
+
+    const students = await this.prisma.student.findMany({
+      where: { id: { in: requestedIds } },
+      select: { id: true, branch: true, assignedAgentId: true },
+    });
+    if (students.length === 0) {
+      throw new NotFoundException('No matching existing students were found');
+    }
+
+    for (const student of students) {
+      assertBranchRecordAccess(currentUser, student.branch);
+      if (currentUser.role === Role.AGENT && student.assignedAgentId !== currentUser.id) {
+        throw new ForbiddenException('You are not authorized to add one or more selected students');
+      }
+    }
+
+    let targetGroupId = dto.dispatchGroupId?.trim() || null;
+    if (targetGroupId) {
+      const validGroup = (batch.dispatchGroups || []).find((g: any) => g.id === targetGroupId);
+      if (!validGroup) {
+        throw new BadRequestException('Selected dispatch group does not belong to this batch');
+      }
+    } else if (batch.dispatchGroups && batch.dispatchGroups.length > 0) {
+      targetGroupId = batch.dispatchGroups[0].id;
+    }
+
+    const existingStudentIds = new Set((batch.students || []).map((s: any) => s.studentId));
+    const toInsert = students.filter((s) => !existingStudentIds.has(s.id));
+
+    if (toInsert.length === 0) {
+      throw new ConflictException('All selected students are already in this batch');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      let defaultGroupId = targetGroupId;
+      if (!defaultGroupId) {
+        const createdGroup = await tx.documentBatchDispatchGroup.create({
+          data: {
+            batchId,
+            groupName: 'Main Dispatch',
+            senderName: currentUser.name || currentUser.email,
+            sendingBranch: batch.sendingBranch,
+            status: 'DRAFT',
+            createdById: currentUser.id,
+            updatedById: currentUser.id,
+          },
+        });
+        await tx.documentBatchStatusHistory.create({
+          data: {
+            dispatchGroupId: createdGroup.id,
+            fromStatus: null,
+            toStatus: 'DRAFT',
+            remarks: 'Default dispatch group created',
+            changedById: currentUser.id,
+            changedByName: currentUser.name || currentUser.email,
+          },
+        });
+        defaultGroupId = createdGroup.id;
+      }
+
+      for (const st of toInsert) {
+        await tx.documentBatchStudent.create({
+          data: {
+            batchId,
+            studentId: st.id,
+            dispatchGroupId: defaultGroupId,
+            selectedDocuments: [],
+          },
+        });
+      }
+    });
+
+    return this.getDocumentBatchById(batchId, currentUser);
+  }
+
+  async updateBatchStudentDocuments(
+    batchId: string,
+    batchStudentId: string,
+    dto: UpdateBatchStudentDocumentsDto,
+    currentUser: SafeUser,
+  ) {
+    const batch = await this.getDocumentBatchById(batchId, currentUser);
+    const entry = (batch.students || []).find((s: any) => s.id === batchStudentId);
+    if (!entry) {
+      throw new NotFoundException('Student entry not found in this batch');
+    }
+
+    const assignedGroup = (batch.dispatchGroups || []).find(
+      (g: any) => g.id === entry.dispatchGroupId,
+    );
+    if (assignedGroup && this.isDispatchedCourierStatus(assignedGroup.status)) {
+      throw new BadRequestException(
+        'Student document selections cannot be modified after their dispatch group is dispatched',
+      );
+    }
+
+    let nextGroupId = entry.dispatchGroupId;
+    if (dto.dispatchGroupId !== undefined) {
+      const candidate = dto.dispatchGroupId?.trim() || null;
+      if (candidate) {
+        const targetGroup = (batch.dispatchGroups || []).find((g: any) => g.id === candidate);
+        if (!targetGroup) {
+          throw new BadRequestException('Selected dispatch group does not belong to this batch');
+        }
+        if (this.isDispatchedCourierStatus(targetGroup.status)) {
+          throw new BadRequestException('Cannot assign student to a dispatch group that is already dispatched');
+        }
+      }
+      nextGroupId = candidate;
+    }
+
+    const otherDocuments =
+      dto.otherDocuments !== undefined
+        ? dto.otherDocuments?.trim() || null
+        : entry.otherDocuments;
+    const remarks = dto.remarks !== undefined ? dto.remarks?.trim() || null : entry.remarks;
+    const selectedDocuments =
+      dto.selectedDocuments !== undefined
+        ? this.normalizeSelectedDocumentList(dto.selectedDocuments, otherDocuments || undefined)
+        : entry.selectedDocuments || [];
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.documentBatchStudent.update({
+        where: { id: batchStudentId },
+        data: {
+          dispatchGroupId: nextGroupId,
+          selectedDocuments,
+          otherDocuments,
+          remarks,
+        },
+      });
+
+      await tx.documentBatchStudentItem.deleteMany({
+        where: { batchStudentId },
+      });
+
+      for (const docName of selectedDocuments) {
+        await tx.documentBatchStudentItem.create({
+          data: {
+            batchStudentId,
+            documentName: docName,
+            specification: docName === 'Other Documents' ? otherDocuments : null,
+            remarks,
+          },
+        });
+      }
+    });
+
+    return this.getDocumentBatchById(batchId, currentUser);
+  }
+
+  async removeStudentFromDocumentBatch(
+    batchId: string,
+    batchStudentId: string,
+    currentUser: SafeUser,
+  ) {
+    const batch = await this.getDocumentBatchById(batchId, currentUser);
+    const entry = (batch.students || []).find((s: any) => s.id === batchStudentId);
+    if (!entry) {
+      throw new NotFoundException('Student entry not found in this batch');
+    }
+
+    const assignedGroup = (batch.dispatchGroups || []).find(
+      (g: any) => g.id === entry.dispatchGroupId,
+    );
+    if (assignedGroup && this.isDispatchedCourierStatus(assignedGroup.status)) {
+      throw new BadRequestException('Cannot remove a student after their documents have been dispatched');
+    }
+
+    await this.prisma.documentBatchStudent.delete({
+      where: { id: batchStudentId },
+    });
+
+    return this.getDocumentBatchById(batchId, currentUser);
+  }
+
+  async createDispatchGroup(
+    batchId: string,
+    dto: CreateDispatchGroupDto,
+    currentUser: SafeUser,
+  ) {
+    const batch = await this.getDocumentBatchById(batchId, currentUser);
+    const sendingBranch = dto.sendingBranch
+      ? resolveAssignableBranch(currentUser, dto.sendingBranch)
+      : batch.sendingBranch;
+    const nextStatus = dto.status || 'DRAFT';
+    const nextGroupNumber = (batch.dispatchGroups?.length || 0) + 1;
+
+    await this.prisma.$transaction(async (tx) => {
+      const group = await tx.documentBatchDispatchGroup.create({
+        data: {
+          batchId,
+          groupName: dto.groupName?.trim() || `Dispatch Group ${nextGroupNumber}`,
+          senderName: dto.senderName?.trim() || currentUser.name || currentUser.email,
+          sendingBranch,
+          courierPerson: dto.courierPerson?.trim() || null,
+          dispatchDate: dto.dispatchDate ? new Date(dto.dispatchDate) : null,
+          sentTo: dto.sentTo?.trim() || null,
+          destinationAddress: dto.destinationAddress?.trim() || null,
+          receiptUrl: dto.receiptUrl?.trim() || null,
+          receiptFileName: dto.receiptFileName?.trim() || null,
+          dispatchRemarks: dto.dispatchRemarks?.trim() || null,
+          status: nextStatus as any,
+          createdById: currentUser.id,
+          updatedById: currentUser.id,
+        },
+      });
+
+      await tx.documentBatchStatusHistory.create({
+        data: {
+          dispatchGroupId: group.id,
+          fromStatus: null,
+          toStatus: nextStatus as any,
+          remarks: dto.dispatchRemarks?.trim() || 'Dispatch group created',
+          changedById: currentUser.id,
+          changedByName: currentUser.name || currentUser.email,
+        },
+      });
+
+      if (Array.isArray(dto.studentIds) && dto.studentIds.length > 0) {
+        const assignableIds = (batch.students || [])
+          .filter((bs: any) => dto.studentIds!.includes(bs.id) || dto.studentIds!.includes(bs.studentId))
+          .map((bs: any) => bs.id);
+        if (assignableIds.length > 0) {
+          await tx.documentBatchStudent.updateMany({
+            where: { id: { in: assignableIds }, batchId },
+            data: { dispatchGroupId: group.id },
+          });
+        }
+      }
+    });
+
+    return this.getDocumentBatchById(batchId, currentUser);
+  }
+
+  private async notifyBranchOnBatchDelivery(
+    tx: any,
+    params: {
+      batchId: string;
+      batchName: string;
+      groupName: string;
+      sentTo?: string | null;
+      branch?: string | null;
+      actorId: string;
+    },
+  ) {
+    const now = new Date();
+    const targetCollege = params.sentTo || params.groupName || 'Destination';
+    const branchLabel = params.branch || 'Branch';
+
+    await tx.notificationItem.create({
       data: {
-        status: dto.status,
-        deliveryDate: dto.status === 'DELIVERED' ? (dto.deliveryDate ? new Date(dto.deliveryDate) : new Date()) : undefined,
-        remarks: dto.remarks,
+        title: `Documents Delivered — Awaiting College Confirmation (${params.batchName})`,
+        category: 'DOCUMENT_DEADLINE',
+        taskType: 'DOCUMENT_SUBMISSION',
+        sector: 'EDUCATION',
+        eventDate: now,
+        reminderPreset: 'AT_DEADLINE',
+        reminderAt: now,
+        triggeredAt: now,
+        status: 'ACTIVE',
+        priority: 'HIGH',
+        description: `Documents sent to ${targetCollege} (${branchLabel}) have been marked Delivered. Confirm college receipt once verified.`,
+        linkUrl: `/document-tracking/${params.batchId}`,
+        assignedToId: params.actorId,
+        createdById: params.actorId,
       },
     });
   }
 
-  async deleteCourier(id: string) {
-    return this.prisma.courierRecord.delete({ where: { id } });
+  async updateDispatchGroup(
+    batchId: string,
+    groupId: string,
+    dto: UpdateDispatchGroupDto,
+    currentUser: SafeUser,
+  ) {
+    const batch = await this.getDocumentBatchById(batchId, currentUser);
+    const existing = (batch.dispatchGroups || []).find((g: any) => g.id === groupId);
+    if (!existing) {
+      throw new NotFoundException(`Dispatch group with ID '${groupId}' not found`);
+    }
+
+    const resolvedBranch =
+      dto.sendingBranch !== undefined
+        ? resolveAssignableBranch(currentUser, dto.sendingBranch)
+        : undefined;
+
+    const nextStatus = dto.status ?? existing.status;
+    const statusChanged = dto.status !== undefined && dto.status !== existing.status;
+    const effectiveConfirmation =
+      dto.receivingConfirmation !== undefined
+        ? Boolean(dto.receivingConfirmation)
+        : Boolean(existing.receivingConfirmation);
+
+    if (nextStatus === 'RECEIVED_CONFIRMED' && !effectiveConfirmation) {
+      throw new BadRequestException(
+        'Receiving Confirmation must be Yes before marking status as Received & Confirmed.',
+      );
+    }
+
+    const updateData: Record<string, unknown> = {
+      updatedById: currentUser.id,
+    };
+    if (dto.groupName !== undefined) updateData.groupName = dto.groupName.trim() || existing.groupName;
+    if (dto.senderName !== undefined) updateData.senderName = dto.senderName?.trim() || null;
+    if (resolvedBranch !== undefined) updateData.sendingBranch = resolvedBranch;
+    if (dto.courierPerson !== undefined) updateData.courierPerson = dto.courierPerson?.trim() || null;
+    if (dto.dispatchDate !== undefined) {
+      updateData.dispatchDate = dto.dispatchDate ? new Date(dto.dispatchDate) : null;
+    }
+    if (dto.sentTo !== undefined) updateData.sentTo = dto.sentTo?.trim() || null;
+    if (dto.destinationAddress !== undefined) {
+      updateData.destinationAddress = dto.destinationAddress?.trim() || null;
+    }
+    if (dto.receiptUrl !== undefined) updateData.receiptUrl = dto.receiptUrl?.trim() || null;
+    if (dto.receiptFileName !== undefined) {
+      updateData.receiptFileName = dto.receiptFileName?.trim() || null;
+    }
+    if (dto.dispatchRemarks !== undefined) {
+      updateData.dispatchRemarks = dto.dispatchRemarks?.trim() || null;
+    }
+    if (dto.status !== undefined) updateData.status = dto.status;
+
+    // Receiving confirmation stays strictly independent of courier delivery status.
+    if (dto.receivedBy !== undefined) updateData.receivedBy = dto.receivedBy?.trim() || null;
+    if (dto.receivedDate !== undefined) {
+      updateData.receivedDate = dto.receivedDate ? new Date(dto.receivedDate) : null;
+    }
+    if (dto.receivingConfirmation !== undefined) {
+      updateData.receivingConfirmation = Boolean(dto.receivingConfirmation);
+    }
+    if (dto.proofOfReceiptUrl !== undefined) {
+      updateData.proofOfReceiptUrl = dto.proofOfReceiptUrl?.trim() || null;
+    }
+    if (dto.proofOfReceiptFileName !== undefined) {
+      updateData.proofOfReceiptFileName = dto.proofOfReceiptFileName?.trim() || null;
+    }
+    if (dto.receivingRemarks !== undefined) {
+      updateData.receivingRemarks = dto.receivingRemarks?.trim() || null;
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.documentBatchDispatchGroup.update({
+        where: { id: groupId },
+        data: updateData as any,
+      });
+
+      if (Array.isArray(dto.studentIds)) {
+        const requestedIds = new Set(dto.studentIds);
+        const batchStudents = batch.students || [];
+        for (const bs of batchStudents) {
+          const matchesRequested = requestedIds.has(bs.id) || requestedIds.has(bs.studentId);
+          if (matchesRequested && bs.dispatchGroupId !== groupId) {
+            await tx.documentBatchStudent.update({
+              where: { id: bs.id },
+              data: { dispatchGroupId: groupId },
+            });
+          } else if (!matchesRequested && bs.dispatchGroupId === groupId) {
+            await tx.documentBatchStudent.update({
+              where: { id: bs.id },
+              data: { dispatchGroupId: null },
+            });
+          }
+        }
+      }
+
+      if (statusChanged) {
+        await tx.documentBatchStatusHistory.create({
+          data: {
+            dispatchGroupId: groupId,
+            fromStatus: existing.status,
+            toStatus: nextStatus as any,
+            remarks:
+              dto.statusRemarks?.trim() ||
+              dto.receivingRemarks?.trim() ||
+              dto.dispatchRemarks?.trim() ||
+              null,
+            changedById: currentUser.id,
+            changedByName: currentUser.name || currentUser.email,
+          },
+        });
+      }
+
+      if (statusChanged && nextStatus === 'DELIVERED') {
+        await this.notifyBranchOnBatchDelivery(tx, {
+          batchId: batch.id,
+          batchName: batch.batchName,
+          groupName: dto.groupName?.trim() || existing.groupName,
+          sentTo: dto.sentTo !== undefined ? dto.sentTo : existing.sentTo,
+          branch: resolvedBranch ?? existing.sendingBranch ?? batch.sendingBranch,
+          actorId: currentUser.id,
+        });
+      }
+
+      if (dto.receivingConfirmation === true) {
+        await tx.notificationItem.updateMany({
+          where: {
+            linkUrl: `/document-tracking/${batch.id}`,
+            status: 'ACTIVE',
+          },
+          data: {
+            status: 'COMPLETED',
+            completedAt: new Date(),
+          },
+        });
+      }
+    });
+
+    return this.getDocumentBatchById(batchId, currentUser);
+  }
+
+  async updateDispatchGroupStatus(
+    batchId: string,
+    groupId: string,
+    dto: UpdateDispatchGroupStatusDto,
+    currentUser: SafeUser,
+  ) {
+    return this.updateDispatchGroup(
+      batchId,
+      groupId,
+      { status: dto.status, statusRemarks: dto.remarks },
+      currentUser,
+    );
+  }
+
+  async deleteDispatchGroup(batchId: string, groupId: string, currentUser: SafeUser) {
+    const batch = await this.getDocumentBatchById(batchId, currentUser);
+    const group = (batch.dispatchGroups || []).find((g: any) => g.id === groupId);
+    if (!group) {
+      throw new NotFoundException(`Dispatch group with ID '${groupId}' not found`);
+    }
+    if (this.isDispatchedCourierStatus(group.status)) {
+      throw new BadRequestException('Cannot delete a dispatch group after dispatch');
+    }
+    if ((batch.dispatchGroups || []).length <= 1) {
+      throw new BadRequestException('A batch must keep at least one dispatch group');
+    }
+
+    const fallbackGroup = (batch.dispatchGroups || []).find((g: any) => g.id !== groupId);
+    await this.prisma.$transaction(async (tx) => {
+      if (fallbackGroup) {
+        await tx.documentBatchStudent.updateMany({
+          where: { batchId, dispatchGroupId: groupId },
+          data: { dispatchGroupId: fallbackGroup.id },
+        });
+      }
+      await tx.documentBatchDispatchGroup.delete({ where: { id: groupId } });
+    });
+
+    return this.getDocumentBatchById(batchId, currentUser);
+  }
+
+  async createBatchMovement(
+    batchId: string,
+    dto: CreateBatchMovementDto,
+    currentUser: SafeUser,
+  ) {
+    const batch = await this.getDocumentBatchById(batchId, currentUser);
+    const dispatchGroups = batch.dispatchGroups || [];
+    const targetGroupId = dto.dispatchGroupId?.trim() || dispatchGroups[0]?.id;
+    const targetGroup = dispatchGroups.find((g: any) => g.id === targetGroupId);
+    if (!targetGroup) {
+      throw new BadRequestException('Selected dispatch group does not belong to this batch.');
+    }
+
+    const toLocation = dto.toLocation?.trim();
+    if (!toLocation) {
+      throw new BadRequestException('Destination (To) is required.');
+    }
+
+    const existingMovements = targetGroup.movements || [];
+    const lastMovement =
+      existingMovements.length > 0
+        ? existingMovements[existingMovements.length - 1]
+        : null;
+
+    const autoFromLocation =
+      lastMovement?.toLocation || targetGroup.sentTo || batch.sendingBranch;
+    const fromLocation = dto.fromLocation?.trim() || autoFromLocation;
+    const nextStepOrder =
+      existingMovements.length > 0
+        ? Math.max(...existingMovements.map((m: any) => Number(m.stepOrder || 0))) + 1
+        : 1;
+
+    const appliesToAllInGroup = dto.appliesToAllInGroup !== false;
+    let validDocumentItemIds: string[] = [];
+    if (!appliesToAllInGroup && Array.isArray(dto.documentItemIds)) {
+      const batchItemIds = new Set<string>();
+      for (const st of batch.students || []) {
+        for (const item of st.documentItems || []) {
+          batchItemIds.add(item.id);
+        }
+      }
+      validDocumentItemIds = Array.from(
+        new Set(dto.documentItemIds.filter((id) => batchItemIds.has(id))),
+      );
+      if (validDocumentItemIds.length === 0) {
+        throw new BadRequestException(
+          'Select at least one student document when creating a document-specific movement.',
+        );
+      }
+    }
+
+    const initialStatus = dto.status || 'PENDING';
+    const actorName = currentUser.name || currentUser.email;
+
+    await this.prisma.$transaction(async (tx) => {
+      const movement = await tx.documentBatchMovement.create({
+        data: {
+          batchId,
+          dispatchGroupId: targetGroup.id,
+          stepOrder: nextStepOrder,
+          fromLocation,
+          toLocation,
+          carriedBy: dto.carriedBy?.trim() || null,
+          dispatchDate: dto.dispatchDate ? new Date(dto.dispatchDate) : null,
+          destinationAddress: dto.destinationAddress?.trim() || null,
+          status: initialStatus as any,
+          remarks: dto.remarks?.trim() || null,
+          supportingDocumentUrl: dto.supportingDocumentUrl?.trim() || null,
+          supportingDocumentName: dto.supportingDocumentName?.trim() || null,
+          appliesToAllInGroup,
+          documentItemIds: validDocumentItemIds,
+          createdById: currentUser.id,
+          createdByName: actorName,
+          updatedById: currentUser.id,
+          updatedByName: actorName,
+        },
+      });
+
+      await tx.documentBatchMovementHistory.create({
+        data: {
+          movementId: movement.id,
+          fromStatus: null,
+          toStatus: initialStatus as any,
+          fromLocation,
+          toLocation,
+          carriedBy: dto.carriedBy?.trim() || null,
+          remarks: dto.remarks?.trim() || 'Movement step recorded',
+          changedById: currentUser.id,
+          changedByName: actorName,
+        },
+      });
+
+      if (initialStatus === 'DELIVERED') {
+        await this.notifyBranchOnBatchDelivery(tx, {
+          batchId: batch.id,
+          batchName: batch.batchName,
+          groupName: targetGroup.groupName,
+          sentTo: toLocation,
+          branch: targetGroup.sendingBranch ?? batch.sendingBranch,
+          actorId: currentUser.id,
+        });
+      }
+    });
+
+    return this.getDocumentBatchById(batchId, currentUser);
+  }
+
+  async updateBatchMovement(
+    batchId: string,
+    movementId: string,
+    dto: UpdateBatchMovementDto,
+    currentUser: SafeUser,
+  ) {
+    const batch = await this.getDocumentBatchById(batchId, currentUser);
+    let existingMovement: any = null;
+    let parentGroup: any = null;
+
+    for (const g of batch.dispatchGroups || []) {
+      const found = (g.movements || []).find((m: any) => m.id === movementId);
+      if (found) {
+        existingMovement = found;
+        parentGroup = g;
+        break;
+      }
+    }
+
+    if (!existingMovement || !parentGroup) {
+      throw new NotFoundException(`Movement step with ID '${movementId}' not found`);
+    }
+
+    const nextFrom =
+      dto.fromLocation !== undefined
+        ? dto.fromLocation.trim() || existingMovement.fromLocation
+        : existingMovement.fromLocation;
+    const nextTo =
+      dto.toLocation !== undefined
+        ? dto.toLocation.trim() || existingMovement.toLocation
+        : existingMovement.toLocation;
+    const nextCarriedBy =
+      dto.carriedBy !== undefined
+        ? dto.carriedBy?.trim() || null
+        : existingMovement.carriedBy;
+    const nextStatus = dto.status ?? existingMovement.status;
+    const statusChanged =
+      dto.status !== undefined && dto.status !== existingMovement.status;
+
+    const nextAppliesToAll =
+      dto.appliesToAllInGroup !== undefined
+        ? Boolean(dto.appliesToAllInGroup)
+        : Boolean(existingMovement.appliesToAllInGroup);
+
+    let nextDocumentItemIds: string[] | undefined;
+    if (nextAppliesToAll) {
+      nextDocumentItemIds = [];
+    } else if (dto.documentItemIds !== undefined) {
+      const batchItemIds = new Set<string>();
+      for (const st of batch.students || []) {
+        for (const item of st.documentItems || []) {
+          batchItemIds.add(item.id);
+        }
+      }
+      nextDocumentItemIds = Array.from(
+        new Set(dto.documentItemIds.filter((id) => batchItemIds.has(id))),
+      );
+      if (nextDocumentItemIds.length === 0) {
+        throw new BadRequestException(
+          'Select at least one student document when restricting a movement.',
+        );
+      }
+    }
+
+    const actorName = currentUser.name || currentUser.email;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.documentBatchMovement.update({
+        where: { id: movementId },
+        data: {
+          fromLocation: nextFrom,
+          toLocation: nextTo,
+          carriedBy: nextCarriedBy,
+          ...(dto.dispatchDate !== undefined && {
+            dispatchDate: dto.dispatchDate ? new Date(dto.dispatchDate) : null,
+          }),
+          ...(dto.destinationAddress !== undefined && {
+            destinationAddress: dto.destinationAddress?.trim() || null,
+          }),
+          status: nextStatus as any,
+          ...(dto.remarks !== undefined && { remarks: dto.remarks?.trim() || null }),
+          ...(dto.supportingDocumentUrl !== undefined && {
+            supportingDocumentUrl: dto.supportingDocumentUrl?.trim() || null,
+          }),
+          ...(dto.supportingDocumentName !== undefined && {
+            supportingDocumentName: dto.supportingDocumentName?.trim() || null,
+          }),
+          appliesToAllInGroup: nextAppliesToAll,
+          ...(nextDocumentItemIds !== undefined && {
+            documentItemIds: nextDocumentItemIds,
+          }),
+          updatedById: currentUser.id,
+          updatedByName: actorName,
+        },
+      });
+
+      const detailsChanged =
+        statusChanged ||
+        nextFrom !== existingMovement.fromLocation ||
+        nextTo !== existingMovement.toLocation ||
+        nextCarriedBy !== existingMovement.carriedBy ||
+        Boolean(dto.statusRemarks?.trim());
+
+      if (detailsChanged) {
+        await tx.documentBatchMovementHistory.create({
+          data: {
+            movementId,
+            fromStatus: existingMovement.status,
+            toStatus: nextStatus as any,
+            fromLocation: nextFrom,
+            toLocation: nextTo,
+            carriedBy: nextCarriedBy,
+            remarks:
+              dto.statusRemarks?.trim() ||
+              dto.remarks?.trim() ||
+              'Movement step updated',
+            changedById: currentUser.id,
+            changedByName: actorName,
+          },
+        });
+      }
+
+      if (statusChanged && nextStatus === 'DELIVERED') {
+        await this.notifyBranchOnBatchDelivery(tx, {
+          batchId: batch.id,
+          batchName: batch.batchName,
+          groupName: parentGroup.groupName,
+          sentTo: nextTo,
+          branch: parentGroup.sendingBranch ?? batch.sendingBranch,
+          actorId: currentUser.id,
+        });
+      }
+    });
+
+    return this.getDocumentBatchById(batchId, currentUser);
+  }
+
+  async uploadDocumentBatchFile(
+    file: { buffer: Buffer; originalname: string; mimetype: string; size: number } | undefined,
+    batchId: string | undefined,
+    currentUser: SafeUser,
+  ) {
+    if (!file || !file.buffer || file.buffer.length === 0) {
+      throw new BadRequestException('Please select a receipt or proof file to upload.');
+    }
+    const maxSize = 5 * 1024 * 1024;
+    if (file.size > maxSize) {
+      throw new BadRequestException('Uploaded file must be 5 MB or smaller.');
+    }
+
+    const allowedMimes = [
+      'application/pdf',
+      'image/jpeg',
+      'image/jpg',
+      'image/png',
+      'image/webp',
+    ];
+    const mime = (file.mimetype || '').toLowerCase();
+    if (!allowedMimes.includes(mime)) {
+      throw new BadRequestException('Only PDF, JPG, PNG, and WEBP files are allowed.');
+    }
+
+    const cleanBatchId = batchId?.trim();
+    if (!cleanBatchId) {
+      throw new BadRequestException('Batch ID is required before uploading a file.');
+    }
+
+    await this.getDocumentBatchById(cleanBatchId, currentUser);
+
+    const uploaded = await this.storageService.uploadFile({
+      file: file.buffer,
+      fileName: file.originalname || 'batch-courier-document',
+      contentType: mime,
+      folder: `courier-files/batches/${cleanBatchId}`,
+      maxSizeBytes: maxSize,
+      allowedMimeTypes: allowedMimes,
+      metadata: {
+        uploadedBy: currentUser.id,
+        batchId: cleanBatchId,
+      },
+    });
+
+    return {
+      fileUrl: uploaded.key,
+      fileName: file.originalname,
+      size: uploaded.size,
+      contentType: uploaded.contentType,
+    };
+  }
+
+  async getDocumentBatchFileStream(
+    rawKey: string | undefined,
+    currentUser: SafeUser,
+  ): Promise<StorageFileStream & { key: string }> {
+    const key = rawKey?.trim();
+    if (
+      !key ||
+      !key.startsWith('courier-files/') ||
+      key.includes('..') ||
+      key.includes('\\')
+    ) {
+      throw new BadRequestException('Invalid courier file reference.');
+    }
+
+    const segments = key.split('/');
+    if (segments[1] === 'batches' && segments[2]) {
+      await this.getDocumentBatchById(segments[2], currentUser);
+    } else if (segments[1]) {
+      const student = await this.prisma.student.findUnique({
+        where: { id: segments[1] },
+        select: { id: true, branch: true, assignedAgentId: true },
+      });
+      if (student) {
+        assertBranchRecordAccess(currentUser, student.branch);
+        if (currentUser.role === Role.AGENT && student.assignedAgentId !== currentUser.id) {
+          throw new ForbiddenException('You do not have permission to view this courier file.');
+        }
+      }
+    }
+
+    const fileStream = await this.storageService.getFileStream(key);
+    return { ...fileStream, key };
   }
 
   // ==========================================================================

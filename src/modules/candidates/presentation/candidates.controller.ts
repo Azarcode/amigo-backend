@@ -12,6 +12,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
+import { RequireFeature } from '../../../common/decorators/require-feature.decorator.js';
 import { Roles } from '../../../common/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../../common/guards/roles.guard.js';
@@ -29,6 +30,7 @@ import { UpdateCandidateDto } from './dtos/update-candidate.dto.js';
 
 @Controller('candidates')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@RequireFeature('job_candidates')
 export class CandidatesController {
   constructor(private readonly candidatesService: CandidatesService) {}
 

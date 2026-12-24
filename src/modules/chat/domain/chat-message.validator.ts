@@ -6,6 +6,7 @@ import {
   normalizeBranchList,
   normalizeBranchName,
 } from '../../../common/utils/branch-access.util.js';
+import { hasFeatureAccess } from '../../../common/constants/features.js';
 import type { SafeUser } from '../../users/domain/entities/user.entity.js';
 import { Role } from '../../users/domain/enums/role.enum.js';
 
@@ -27,8 +28,7 @@ const DISALLOWED_CONTENT_PATTERNS: { pattern: RegExp; reason: string }[] = [
 ];
 
 export function hasGroupChatAccess(user?: SafeUser | null): boolean {
-  if (!user) return false;
-  return user.role === Role.SUPER_ADMIN || Boolean(user.canAccessGroupChat);
+  return hasFeatureAccess(user, 'group_chat');
 }
 
 export function assertGroupChatAccess(user?: SafeUser | null): asserts user is SafeUser {

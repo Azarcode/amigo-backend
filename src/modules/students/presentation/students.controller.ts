@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
+import { RequireFeature } from '../../../common/decorators/require-feature.decorator.js';
 import { Roles } from '../../../common/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../../common/guards/roles.guard.js';
@@ -39,13 +40,17 @@ import { QueryStudentsDto } from './dtos/query-students.dto.js';
 import { QueryStudentPaymentsDto } from './dtos/query-student-payments.dto.js';
 import { ReassignAgentDto } from './dtos/reassign-agent.dto.js';
 import { ReassignStudentAdminsDto } from './dtos/reassign-admins.dto.js';
-import { RecordPaymentDto } from './dtos/record-payment.dto.js';
+import {
+  RecordBatchPaymentDto,
+  RecordPaymentDto,
+} from './dtos/record-payment.dto.js';
 import { UpdatePaymentDto } from './dtos/update-payment.dto.js';
 import { UpdateStatusDto } from './dtos/update-status.dto.js';
 import { UpdateStudentDto } from './dtos/update-student.dto.js';
 
 @Controller('students')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@RequireFeature('students')
 export class StudentsController {
   constructor(private readonly studentsService: StudentsService) {}
 
@@ -152,6 +157,7 @@ export class StudentsController {
 
   @Get(':id/payments')
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER, Role.STAFF, Role.AGENT)
+  @RequireFeature('students', 'fees')
   getPayments(
     @Param('id') id: string,
     @Query() query: QueryStudentPaymentsDto,
@@ -162,6 +168,7 @@ export class StudentsController {
 
   @Post(':id/payments')
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER, Role.STAFF, Role.AGENT)
+  @RequireFeature('students', 'fees')
   @HttpCode(HttpStatus.CREATED)
   recordPayment(
     @Param('id') id: string,
@@ -171,8 +178,21 @@ export class StudentsController {
     return this.studentsService.recordPayment(id, dto, currentUser);
   }
 
+  @Post(':id/payments/batch')
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER, Role.STAFF, Role.AGENT)
+  @RequireFeature('students', 'fees')
+  @HttpCode(HttpStatus.CREATED)
+  recordPaymentsBatch(
+    @Param('id') id: string,
+    @Body() dto: RecordBatchPaymentDto,
+    @CurrentUser() currentUser: SafeUser,
+  ): Promise<StudentPayment[]> {
+    return this.studentsService.recordPaymentsBatch(id, dto, currentUser);
+  }
+
   @Patch(':id/payments/:paymentId')
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER, Role.STAFF, Role.AGENT)
+  @RequireFeature('students', 'fees')
   updatePayment(
     @Param('id') studentId: string,
     @Param('paymentId') paymentId: string,
@@ -184,6 +204,7 @@ export class StudentsController {
 
   @Delete(':id/payments/:paymentId')
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER)
+  @RequireFeature('students', 'fees')
   @HttpCode(HttpStatus.OK)
   deletePayment(
     @Param('id') studentId: string,

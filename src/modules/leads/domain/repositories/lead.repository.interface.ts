@@ -1,4 +1,5 @@
 import { Role } from '../../../users/domain/enums/role.enum.js';
+import { Gender } from '../../../students/domain/enums/gender.enum.js';
 import { Lead } from '../entities/lead.entity.js';
 import { LeadSource } from '../enums/lead-source.enum.js';
 import { LeadStatus } from '../enums/lead-status.enum.js';
@@ -13,11 +14,14 @@ export interface FindLeadsFilter {
   source?: LeadSource;
   academicYear?: string;
   calledById?: string;
+  assignedCounsellor?: string;
   createdByOrCalledById?: string;
   allowedBranchesFilter?: string[] | null;
   search?: string;
   nextFollowUpFrom?: Date;
   nextFollowUpTo?: Date;
+  createdFrom?: Date;
+  createdTo?: Date;
   skip?: number;
   take?: number;
   sortBy?: 'createdAt' | 'updatedAt' | 'nextFollowUp' | 'lastUpdate' | 'serialNumber';
@@ -27,17 +31,28 @@ export interface FindLeadsFilter {
 export interface CreateLeadData {
   studentName: string;
   phoneNumber: string;
+  parentPhone?: string | null;
   email?: string | null;
   sector?: Sector;
   leadStatus?: LeadStatus;
   studentPlace?: string | null;
   address?: string | null;
+  age?: number | null;
+  gender?: Gender | null;
 
   // Education fields
   courseDemanded?: string | null;
   educationalQualification?: string | null;
+  streamSpecialisation?: string | null;
+  passoutYear?: number | null;
+  percentage?: number | null;
+  universityBoard?: string | null;
+  qualificationMode?: string | null;
+  additionalQualifications?: string | null;
   studyMode?: StudyMode | null;
+  preferredCollege?: string | null;
   areaPreferred?: string | null;
+  budgetRange?: string | null;
   academicYear?: string | null;
 
   // Job fields
@@ -53,6 +68,17 @@ export interface CreateLeadData {
   companyId?: string | null;
 
   feedback?: string | null;
+  callOutcome?: string | null;
+  followUpPriority?: string | null;
+  applicationStatus?: string | null;
+  documentsPending?: string | null;
+  feeDiscussion?: string | null;
+  collegeVisitDate?: Date | null;
+  admissionDeadline?: Date | null;
+  admissionConfirmedDate?: Date | null;
+  lostReason?: string | null;
+  nextAction?: string | null;
+  assignedCounsellor?: string | null;
   calledById?: string | null;
   createdById?: string | null;
   createdByRole?: Role | null;
@@ -70,17 +96,28 @@ export interface CreateLeadData {
 export interface UpdateLeadData {
   studentName?: string;
   phoneNumber?: string;
+  parentPhone?: string | null;
   email?: string | null;
   sector?: Sector;
   leadStatus?: LeadStatus;
   studentPlace?: string | null;
   address?: string | null;
+  age?: number | null;
+  gender?: Gender | null;
 
   // Education fields
   courseDemanded?: string | null;
   educationalQualification?: string | null;
+  streamSpecialisation?: string | null;
+  passoutYear?: number | null;
+  percentage?: number | null;
+  universityBoard?: string | null;
+  qualificationMode?: string | null;
+  additionalQualifications?: string | null;
   studyMode?: StudyMode | null;
+  preferredCollege?: string | null;
   areaPreferred?: string | null;
+  budgetRange?: string | null;
   academicYear?: string | null;
 
   // Job fields
@@ -96,6 +133,17 @@ export interface UpdateLeadData {
   companyId?: string | null;
 
   feedback?: string | null;
+  callOutcome?: string | null;
+  followUpPriority?: string | null;
+  applicationStatus?: string | null;
+  documentsPending?: string | null;
+  feeDiscussion?: string | null;
+  collegeVisitDate?: Date | null;
+  admissionDeadline?: Date | null;
+  admissionConfirmedDate?: Date | null;
+  lostReason?: string | null;
+  nextAction?: string | null;
+  assignedCounsellor?: string | null;
   calledById?: string | null;
   remarks?: string | null;
   source?: LeadSource;

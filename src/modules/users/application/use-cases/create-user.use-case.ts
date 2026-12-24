@@ -7,6 +7,10 @@ import {
 } from '@nestjs/common';
 import { PasswordHasher } from '../../../../common/security/password-hasher.js';
 import {
+  hasConfiguredFeaturePermissions,
+  normalizeMenuPermissions,
+} from '../../../../common/constants/features.js';
+import {
   CANONICAL_BRANCH_NAMES,
   HEAD_OFFICE_BRANCH,
   getUserAuthorizedBranches,
@@ -125,6 +129,29 @@ export class CreateUserUseCase {
     const isNonPrivilegedCreator =
       creatorRole && creatorRole !== Role.SUPER_ADMIN;
 
+    if (input.menuPermissions !== undefined && isNonPrivilegedCreator) {
+      throw new ForbiddenException(
+        'Only a Super Administrator can configure Allowed Features.',
+      );
+    }
+
+    let resolvedMenuPermissions: Record<string, boolean> | undefined = undefined;
+    let resolvedGroupChat = isNonPrivilegedCreator ? false : Boolean(input.canAccessGroupChat);
+
+    if (assignedRole === Role.SUPER_ADMIN) {
+      resolvedMenuPermissions = undefined;
+      resolvedGroupChat = true;
+    } else if (
+      input.menuPermissions !== undefined &&
+      hasConfiguredFeaturePermissions(input.menuPermissions)
+    ) {
+      const normalized = normalizeMenuPermissions(input.menuPermissions);
+      if (normalized) {
+        resolvedMenuPermissions = normalized;
+        resolvedGroupChat = normalized.group_chat;
+      }
+    }
+
     const passwordHash = await PasswordHasher.hash(input.password);
 
     const user = await this.userRepository.create({
@@ -138,9 +165,9 @@ export class CreateUserUseCase {
         input.allowedSectors && input.allowedSectors.length > 0
           ? input.allowedSectors
           : ['EDUCATION'],
-      canAccessGroupChat: isNonPrivilegedCreator ? false : Boolean(input.canAccessGroupChat),
+      canAccessGroupChat: resolvedGroupChat,
       allowedBranches: resolvedBranches,
-      menuPermissions: input.menuPermissions,
+      menuPermissions: resolvedMenuPermissions,
     });
 
     return user.toSafe();

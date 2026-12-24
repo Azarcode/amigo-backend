@@ -1,3 +1,4 @@
+import { Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
@@ -8,7 +9,18 @@ import {
   IsString,
   Max,
   Min,
+  ValidateNested,
 } from 'class-validator';
+
+export class AdditionalCostItemDto {
+  @IsNotEmpty({ message: 'Additional cost title is required' })
+  @IsString()
+  title: string;
+
+  @IsNumber()
+  @Min(0)
+  price: number;
+}
 
 export class CreateCollegeDto {
   @IsNotEmpty()
@@ -226,6 +238,12 @@ export class CreateFeeStructureDto {
   yearlyFees?: number[];
 
   @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AdditionalCostItemDto)
+  additionalCosts?: AdditionalCostItemDto[];
+
+  @IsOptional()
   @IsString()
   notes?: string;
 }
@@ -262,6 +280,12 @@ export class UpdateFeeStructureDto {
   @IsNumber({}, { each: true })
   @Min(0, { each: true })
   yearlyFees?: number[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AdditionalCostItemDto)
+  additionalCosts?: AdditionalCostItemDto[];
 
   @IsOptional()
   @IsString()

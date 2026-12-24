@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -9,9 +10,13 @@ import {
   Patch,
   Post,
   Query,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
+import { RequireFeature } from '../../../common/decorators/require-feature.decorator.js';
 import { Roles } from '../../../common/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../../common/guards/roles.guard.js';
@@ -31,6 +36,7 @@ import { UpdateLeadDto } from './dtos/update-lead.dto.js';
 
 @Controller('leads')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@RequireFeature('leads')
 export class LeadsController {
   constructor(private readonly leadsService: LeadsService) {}
 
@@ -39,6 +45,42 @@ export class LeadsController {
   @HttpCode(HttpStatus.CREATED)
   create(@Body() dto: CreateLeadDto, @CurrentUser() currentUser: SafeUser): Promise<Lead> {
     return this.leadsService.createLead(dto, currentUser);
+  }
+
+  @Post('import/preview')
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER, Role.STAFF, Role.AGENT)
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
+  previewCsvImport(
+    @UploadedFile() file: { buffer: Buffer; originalname: string } | undefined,
+    @CurrentUser() currentUser: SafeUser,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Please select a CSV file to import.');
+    }
+    return this.leadsService.previewCsvImport(file.buffer, file.originalname, currentUser);
+  }
+
+  @Post('import/confirm')
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER, Role.STAFF, Role.AGENT)
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
+  confirmCsvImport(
+    @UploadedFile() file: { buffer: Buffer; originalname: string } | undefined,
+    @CurrentUser() currentUser: SafeUser,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Please select a CSV file to import.');
+    }
+    return this.leadsService.confirmCsvImport(file.buffer, file.originalname, currentUser);
   }
 
   @Get()
@@ -52,6 +94,7 @@ export class LeadsController {
 
   @Get('reminders/today')
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER, Role.STAFF, Role.AGENT)
+  @RequireFeature('leads', 'notifications')
   getReminders(
     @Query('todayStart') todayStart: string | undefined,
     @Query('todayEnd') todayEnd: string | undefined,
@@ -63,6 +106,7 @@ export class LeadsController {
 
   @Get('analytics/staff-performance')
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER, Role.STAFF, Role.AGENT)
+  @RequireFeature('staff_performance')
   getStaffPerformance(
     @Query() query: QueryStaffPerformanceDto,
     @CurrentUser() currentUser: SafeUser,
@@ -118,6 +162,7 @@ export class LeadsController {
 
   @Post(':id/convert-to-company')
   @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.MANAGER, Role.STAFF)
+  @RequireFeature('companies')
   convertToCompany(
     @Param('id') id: string,
     @Body() dto: Record<string, any>,
